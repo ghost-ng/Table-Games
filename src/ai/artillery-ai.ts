@@ -1,0 +1,90 @@
+import { ARTILLERY_DRONE_PASS_SECONDS, getArtilleryDronePosition, fireArtilleryShot, hasArtilleryWeapon, moveArtilleryTank, ARTILLERY_WEAPONS, ARTILLERY_WEAPON_ORDER, type ArtilleryAim, type ArtilleryState } from '../engines/artillery';
+export type ArtilleryDifficulty = 'easy' | 'normal' | 'hard';
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
+export function chooseArtilleryShot(state: ArtilleryState, difficulty: ArtilleryDifficulty = 'normal', rng: () => number = Math.random): ArtilleryAim {
+  if (!['easy', 'normal', 'hard'].includes(difficulty)) throw new Error('Invalid AI difficulty.');
+  const actor = state.tanks[state.current];
+  if (state.phase !== 'aim' || !actor || actor.hp <= 0) throw new Error('No active tank to aim.');
+  const evaluationNow = state.empWindow ? state.empWindow.deadline - 1 : 0;
+  const score = (aim: ArtilleryAim) => {
+    const { state: outcome, shot } = fireArtilleryShot(state, aim, undefined, { now: evaluationNow });
+    if (!shot.explosions.length) return -10000;
+    let value = outcome.empWindow ? ARTILLERY_WEAPONS.shell.damage * 0.8 : 0, closest = Infinity;
+    for (let i = 0; i < state.tanks.length; i++) {
+      const tank = state.tanks[i], after = outcome.tanks[i];
+      const friendly = state.teamMode && tank.team === actor.team;
+      const benefit = (tank.hp - after.hp) + (tank.shield - after.shield) * 0.65;
+      value += benefit * (tank.id === actor.id ? -2 : friendly ? 0 : 1);
+    }
+    for (const explosion of shot.explosions) {
+      for (const tank of state.tanks) {
+        if (tank.hp <= 0) continue;
+        const distance = Math.hypot(tank.x - explosion.x, tank.y - explosion.y);
+        const damage = aim.weapon === 'emp' && tank.shield > 0 ? 0 : ARTILLERY_WEAPONS[aim.weapon].damage * clamp(1 - Math.max(0, distance - 13) / explosion.radius, 0, 1);
+        const friendly = state.teamMode && tank.team === actor.team;
+        if (tank.id !== actor.id && friendly) value -= damage * 0.15;
+        if (tank.id !== actor.id && !friendly) closest = Math.min(closest, distance);
+      }
+    }
+    return value * 10 - closest * 0.1 - (aim.weapon === 'shell' ? 0 : 7);
+  };
+  let best: ArtilleryAim = { angle: actor.x < 500 ? 45 : 135, power: 50, weapon: 'shell' };
+  let bestScore = -Infinity;
+  const step = difficulty === 'hard' ? 5 : difficulty === 'easy' ? 16 : 12;
+  for (let angle = 10; angle <= 170; angle += step) {
+    for (let power = 10; power <= 100; power += step) {
+      const candidate: ArtilleryAim = { angle, power, weapon: 'shell' }, value = score(candidate);
+      if (value > bestScore) { best = candidate; bestScore = value; }
+    }
+  }
+  const center = { ...best };
+  const refinement = difficulty === 'normal' ? 4 : 2;
+  const specialTurn = difficulty === 'hard' || (difficulty === 'normal' && (Math.floor(state.turn / state.tanks.length) + actor.id) % 3 === 2);
+  for (let angle = Math.max(5, center.angle - step); difficulty !== 'easy' && angle <= Math.min(175, center.angle + step); angle += refinement) {
+    for (let power = Math.max(10, center.power - step); power <= Math.min(100, center.power + step); power += refinement) {
+      for (const weapon of ARTILLERY_WEAPON_ORDER) {
+        if (weapon === 'hellfire') continue;
+        if (weapon !== 'shell' && (!specialTurn || difficulty === 'normal' && !['burst', 'heavy', 'drill', 'ricochet'].includes(weapon))) continue;
+        if (weapon === 'emp' && state.empWindow) continue;
+        if (!hasArtilleryWeapon(state, weapon)) continue;
+        const candidate = { angle, power, weapon }, value = score(candidate);
+        if (value > bestScore) { best = candidate; bestScore = value; }
+      }
+    }
+  }
+  if (difficulty === 'hard' && hasArtilleryWeapon(state, 'hellfire')) for (const enemy of state.tanks) {
+    if (enemy.hp <= 0 || enemy.id === actor.id || (state.teamMode && enemy.team === actor.team)) continue;
+    for (const elapsed of [0, 3, 5, 7, 9, 11]) {
+      const candidate: ArtilleryAim = { angle: 90, power: 50, weapon: 'hellfire', target: {x:enemy.x,y:enemy.y}, droneOrigin: getArtilleryDronePosition(state,elapsed / 12 * ARTILLERY_DRONE_PASS_SECONDS) }, value = score(candidate);
+      if (value > bestScore) { best = candidate; bestScore = value; }
+    }
+  }
+  const jitter = () => { const n = rng(); if (!Number.isFinite(n) || n < 0 || n >= 1) throw new Error('Invalid random source.'); return n * 2 - 1; };
+  const error = difficulty === 'easy' ? 12 : difficulty === 'normal' ? 6 : 0.35;
+  return { ...best, angle: clamp(best.angle + jitter() * error, 5, 175), power: clamp(best.power + jitter() * (difficulty === 'easy' ? 18 : difficulty === 'normal' ? 9 : error), 10, 100) };
+}
+
+
+
+/** Move only for a meaningful firing-position improvement; preserve fuel otherwise. */
+export function chooseArtilleryMove(state: ArtilleryState): -1 | 1 | null {
+  if (state.phase !== 'aim' || state.matchOver || state.empWindow) return null;
+  const actor = state.tanks[state.current];
+  if (!actor || actor.fuel < 10 || state.movementUsed >= 40) return null;
+  const enemies = state.tanks.filter(tank => tank.hp > 0 && tank.id !== actor.id && (!state.teamMode || tank.team !== actor.team));
+  if (!enemies.length) return null;
+  const utility = (candidate: ArtilleryState) => {
+    const tank = candidate.tanks[candidate.current];
+    const enemy = [...enemies].sort((a, b) => Math.abs(a.x - tank.x) - Math.abs(b.x - tank.x))[0];
+    const coverPenalty = candidate.obstacles.reduce((sum, obstacle) => sum + (obstacle.hp > 0 && Math.sign(obstacle.x - tank.x) === Math.sign(enemy.x - tank.x) && Math.abs(obstacle.x - tank.x) < 75 && obstacle.y < tank.y - 15 ? 20 : 0), 0);
+    return -tank.y * 0.5 - coverPenalty - Math.max(0, 120 - Math.abs(enemy.x - tank.x)) * 0.3;
+  };
+  let best: -1 | 1 | null = null, bestValue = utility(state) + 5;
+  for (const direction of [-1, 1] as const) {
+    const moved = moveArtilleryTank(state, direction, 20, state.revision, 0);
+    if (Math.abs(moved.tanks[moved.current].x - actor.x) < 10) continue;
+    const value = utility(moved);
+    if (value > bestValue) { bestValue = value; best = direction; }
+  }
+  return best;
+}

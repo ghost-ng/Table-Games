@@ -44,7 +44,7 @@ export default function HomeScreen() {
         </View>
         <FlatList
           data={GAMES}
-          renderItem={({ item }) => <GameCard game={item} image={GAME_THUMBNAILS[item.id]} width={cardWidth} onPress={() => setSelectedGame(item.id)} />}
+          renderItem={({ item }) => <GameCard game={item} image={GAME_THUMBNAILS[item.id]} width={cardWidth} subtitle={item.id === 'crater-clash' ? 'Cosmic & neon artillery · 1–4 players' : item.id === 'mahjong' ? 'American & Hong Kong · 1–4 players' : undefined} onPress={() => item.id === 'crater-clash' ? router.push('/games/crater-clash') : item.id === 'mahjong' ? router.push('/games/mahjong') : setSelectedGame(item.id)} />}
           keyExtractor={(item) => item.id}
           key={'grid-' + numColumns}
           numColumns={numColumns}

@@ -1,6 +1,8 @@
 import { ImageSourcePropType } from 'react-native';
 
 export const GAME_THUMBNAILS: Record<string, ImageSourcePropType> = {
+  'crater-clash': require('../../assets/games/crater-clash.webp'),
+  'mahjong': require('../../assets/games/mahjong.webp'),
   'tic-tac-toe': require('../../assets/games/tic-tac-toe.webp'),
   'connect-four': require('../../assets/games/connect-four.webp'),
   'checkers': require('../../assets/games/checkers.webp'),
@@ -19,6 +21,8 @@ export const GAME_THUMBNAILS: Record<string, ImageSourcePropType> = {
 
 /** Games: picking one asks for Solo vs Pass & Play, then opens /games/<id>. Board games first, then word games. */
 export const GAMES = [
+  { id: 'crater-clash', name: 'Scorch', emoji: '🚀' },
+  { id: 'mahjong', name: 'Mahjong', emoji: '🀄' },
   { id: 'tic-tac-toe', name: 'Tic Tac Toe', emoji: '❌' },
   { id: 'connect-four', name: 'Four in a Row', emoji: '🔴' },
   { id: 'checkers', name: 'Checkers', emoji: '⚫' },

@@ -15,6 +15,7 @@ export interface GameShellProps {
   trailingAction?: ReactNode;
   scroll?: boolean;
   contentMaxWidth?: number;
+  backgroundImageOpacity?: number;
 }
 
 export function GameShell({
@@ -26,6 +27,7 @@ export function GameShell({
   trailingAction,
   scroll = false,
   contentMaxWidth,
+  backgroundImageOpacity = 1,
 }: GameShellProps) {
   const { theme } = useTheme();
   const insets = useSafeAreaInsets();
@@ -33,7 +35,7 @@ export function GameShell({
   return (
     <ImageBackground
       source={theme.backgroundImage}
-      imageStyle={styles.backgroundImage}
+      imageStyle={[styles.backgroundImage, { opacity: backgroundImageOpacity }]}
       style={[
         styles.background,
         {

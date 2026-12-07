@@ -4,12 +4,12 @@ import { chooseArtilleryShot, chooseArtilleryMove } from './artillery-ai';
 import { createArtilleryGame, hasArtilleryWeapon, ARTILLERY_START_HEALTH, moveArtilleryTank, fireArtilleryShot } from '../engines/artillery';
 test('AI returns legal reproducible shots and preserves its input', () => {
   const state = createArtilleryGame({ teamMode: false, scene: { obstacles: 0 }, players: 2, humanCount: 0, rng: () => 0.5 }), before = JSON.stringify(state);
-  state.tanks[0].ammo = { burst: 0, quake: 0, heavy: 0, drill: 0, emp: 0, ricochet: 0, bunker: 0, shellshock: 0, hellfire: 0, airstrike: 0 };
+  state.tanks[0].ammo = { grenade: 0, burst: 0, quake: 0, heavy: 0, drill: 0, emp: 0, ricochet: 0, bunker: 0, shellshock: 0, hellfire: 0, airstrike: 0 };
   const shot = chooseArtilleryShot(state, 'hard', () => 0.5);
   assert.deepEqual(shot, chooseArtilleryShot(state, 'hard', () => 0.5));
   assert.equal(shot.weapon, 'shell'); assert.ok(shot.angle >= 5 && shot.angle <= 175); assert.ok(shot.power >= 10 && shot.power <= 100);
   assert.doesNotThrow(() => fireArtilleryShot(state, shot));
-  state.tanks[0].ammo = { burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 }; assert.equal(JSON.stringify(state), before);
+  state.tanks[0].ammo = { grenade: 3, burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 }; assert.equal(JSON.stringify(state), before);
 });
 test('hard AI uses visible physics to damage an opponent on flat ground', () => {
   const state = createArtilleryGame({ teamMode: false, scene: { obstacles: 0 }, players: 2, humanCount: 0, rng: () => 0.5 });
@@ -32,25 +32,24 @@ test('team AI targets an enemy across the battlefield rather than its nearby all
   assert.equal(result.tanks[2].hp, ARTILLERY_START_HEALTH); assert.equal(result.tanks[0].hp, ARTILLERY_START_HEALTH);
 });
 
-test('AI avoids EMP against shields and values its bonus against unshielded enemies', () => {
+test('AI avoids EMP against shields and values support disruption against unshielded enemies', () => {
   const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, obstacles: 0, wind: 0, hillHeight: 0, roughness: 0 } });
-  state.terrain.fill(400); state.tanks.forEach(t => t.y = 391); state.tanks[1].shield = 50;
-  state.tanks[0].ammo = { burst: 0, quake: 0, heavy: 0, drill: 0, emp: 2, ricochet: 0, bunker: 0, shellshock: 0, hellfire: 0, airstrike: 0 };
+  state.terrain.fill(400); state.tanks.forEach(t => t.y = 391); state.tanks[1].shield = 50; state.tanks[1].shieldTurns = 5;
+  state.tanks[0].ammo = { grenade: 0, burst: 0, quake: 0, heavy: 0, drill: 0, emp: 2, ricochet: 0, bunker: 0, shellshock: 0, hellfire: 0, airstrike: 0 };
   assert.equal(chooseArtilleryShot(state, 'hard', () => 0.5).weapon, 'shell');
-  state.tanks[1].shield = 0;
+  state.tanks[1].shield = 0; state.airstrike.unlocked = true;
   const emp = chooseArtilleryShot(state, 'hard', () => 0.5); assert.equal(emp.weapon, 'emp');
   const outcome = fireArtilleryShot(state, emp).state; assert.equal(outcome.tanks[1].shield, 0); assert.ok(outcome.tanks[1].hp < ARTILLERY_START_HEALTH);
   state.tanks[0].ammo.emp = 0; assert.equal(chooseArtilleryShot(state, 'hard', () => 0.5).weapon, 'shell');
   state.tanks[0].ammo.heavy = 2; state.tanks[1].shield = 0; assert.equal(chooseArtilleryShot(state, 'hard', () => 0.5).weapon, 'heavy');
 });
 
-test('AI spends a timely EMP bonus on another payload instead of chaining EMP', () => {
+test('AI respects EMP support locks and fires a legal ordinary turn', () => {
   const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, obstacles: 0, wind: 0, hillHeight: 0, roughness: 0 } });
-  state.terrain.fill(400); state.tanks.forEach(t => t.y = 391); state.tanks[1].x = 140; state.tanks[1].shield = 0;
-  const stunned = fireArtilleryShot(state, { angle: 90, power: 10, weapon: 'emp' }, undefined, { now: 1000 }).state;
-  assert.ok(stunned.empWindow);
-  const shot = chooseArtilleryShot(stunned, 'hard', () => 0.5); assert.notEqual(shot.weapon, 'emp');
-  assert.doesNotThrow(() => fireArtilleryShot(stunned, shot, stunned.revision, { now: 2000 }));
+  state.tanks[0].empTurns = 1; state.airstrike.unlocked = true;
+  const shot = chooseArtilleryShot(state, 'hard', () => 0.5);
+  assert.notEqual(shot.weapon, 'hellfire'); assert.notEqual(shot.weapon, 'airstrike');
+  assert.equal(fireArtilleryShot(state, shot).state.tanks[0].empTurns, 0);
 });
 
 
@@ -79,7 +78,7 @@ test('AI never chooses the shared airstrike while locked or after another player
 test('AI uses a legal drone strike against an enemy behind launch-blocking cover and respects empty ammo', () => {
   const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 600, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
   state.tanks[1].x = 700;
-  state.obstacles = [{ id: 0, kind: 'building', x: 145, y: 0, width: 30, height: 365, hp: 60, maxHp: 60 }];
+  state.obstacles = [{ id: 0, kind: 'building', x: 145, y: -100, width: 30, height: 465, hp: 60, maxHp: 60 }];
   const before = JSON.stringify(state), aim = chooseArtilleryShot(state, 'hard', () => 0.5);
   assert.equal(aim.weapon, 'hellfire'); assert.deepEqual(aim.target, { x: 700, y: 356 }); assert.ok(aim.droneOrigin && aim.droneOrigin.x>=-40 && aim.droneOrigin.x<=1040); assert.equal(aim.droneOrigin.y,60);
   const outcome = fireArtilleryShot(state, aim).state;

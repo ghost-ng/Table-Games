@@ -22,3 +22,10 @@ test('all trajectories share one playback clock and empty paths finish safely',(
  assert.equal(shot.flightMs,700);
  const empty=createShotPlayback({weapon:'shell',path:[],explosions:[]});assert.ok(Number.isFinite(empty.progressAt(0)));assert.equal(empty.progressAt(1e6),1);
 });
+test('grenade flight and rolling share a five-second fuse before the blast',()=>{
+ const grenade=createShotPlayback({weapon:'grenade',fuseDurationMs:5000,path:path(301),explosions:[{x:3000,y:100,radius:38}]});
+ assert.equal(grenade.flightMs,5000);
+ assert.ok(grenade.progressAt(4999)<.78);
+ assert.equal(grenade.progressAt(5000),.8);
+ assert.equal(grenade.progressAt(grenade.durationMs),1);
+});

@@ -30,13 +30,13 @@ test('team match victory credits eliminated allies; draws do not award a match',
   const endless = flat(); endless.tanks[0].wins = 10; endless.tanks[1].hp = 0; assert.equal(skipArtilleryTurn(endless).matchOver, false);
 });
 
-test('timeouts consume turns without ammunition and storm damage can decide a round', () => {
-  const state = flat(), before = JSON.stringify(state), skipped = skipArtilleryTurn(state, 0);
-  assert.equal(skipped.current, 1); assert.equal(skipped.turn, 1); assert.equal(skipped.revision, 1); assert.deepEqual(skipped.tanks, state.tanks); assert.equal(JSON.stringify(state), before);
-  assert.throws(() => skipArtilleryTurn(skipped, 0));
-  const storm = flat(); storm.turn = 43; storm.tanks[0].hp = 5; storm.tanks[1].hp = 1; storm.tanks[0].shield = 50;
-  const won = skipArtilleryTurn(storm); assert.equal(won.phase, 'over'); assert.equal(won.winner, 0); assert.equal(won.tanks[0].hp, 1); assert.equal(won.tanks[0].shield, 50); assert.equal(won.tanks[0].wins, 1);
-  assert.deepEqual(won.tanks[0].ammo, storm.tanks[0].ammo);
+test('timeouts consume turns without ammunition or passive damage even late in a round', () => {
+  for (const turn of [0,40,43,60,79]) {
+    const state = flat(); state.turn = turn; state.tanks[0].hp = 5; state.tanks[1].hp = 1;
+    const before = JSON.stringify(state), skipped = skipArtilleryTurn(state);
+    assert.equal(skipped.turn, turn+1); assert.deepEqual(skipped.tanks.map(t=>t.hp), state.tanks.map(t=>t.hp)); assert.deepEqual(skipped.tanks.map(t=>t.ammo), state.tanks.map(t=>t.ammo)); assert.equal(JSON.stringify(state), before);
+    assert.doesNotMatch(skipped.lastTurnMessage!, /storm/i); if (turn<79) assert.equal(skipped.phase, 'aim');
+  }
 });
 
 test('movement spends actual fuel, caps at forty per turn, and preserves battlefield and timer token', () => {
@@ -72,15 +72,14 @@ test('a tank may drive within its crater but cannot climb out even on a gentle r
   assert.equal(blocked.tanks[0].y, 375); assert.deepEqual(blocked.terrain, state.terrain); assert.deepEqual(blocked.baselineTerrain, state.baselineTerrain);
 });
 
-test('EMP retains movement usage, disallows expired movement, and expiry restores the next-turn allowance', () => {
-  const state = flat(); state.tanks[1].x = 140; state.tanks[1].shield = 0;
-  const moved = moveArtilleryTank(state, -1, 10, 0, 1000);
-  const stunned = fireArtilleryShot(moved, { angle: 90, power: 10, weapon: 'emp' }, moved.revision, { now: 1000 }).state;
-  assert.ok(stunned.empWindow); assert.equal(stunned.movementUsed, 10); assert.equal(stunned.current, 0);
-  const again = moveArtilleryTank(stunned, -1, 30, stunned.revision, 2000); assert.equal(again.movementUsed, 40); assert.equal(again.empWindow!.deadline, 26000);
-  assert.throws(() => moveArtilleryTank(stunned, -1, 10, stunned.revision, 26000), /expired/);
-  assert.throws(() => skipArtilleryTurn(stunned), /EMP expiry/);
-  const expired = expireArtilleryEMPWindow(again, 26000); assert.equal(expired.movementUsed, 0); assert.equal(expired.tanks[0].fuel, 60);
+test('EMP passes the movement allowance to its victim and movement does not consume disruption', () => {
+  const state = flat(); state.tanks[1].x = 140;
+  const moved = moveArtilleryTank(state, -1, 10);
+  const stunned = fireArtilleryShot(moved, { angle: 90, power: 10, weapon: 'emp' }).state;
+  assert.equal(stunned.movementUsed, 0); assert.equal(stunned.current, 1); assert.equal(stunned.tanks[1].empTurns, 3);
+  const again = moveArtilleryTank(stunned, 1, 30); assert.equal(again.movementUsed, 30); assert.equal(again.tanks[1].empTurns, 3);
+  assert.equal(expireArtilleryEMPWindow(again, 999999), again);
+  const expired = skipArtilleryTurn(again); assert.equal(expired.movementUsed, 0); assert.equal(expired.tanks[1].empTurns, 2);
 });
 
 test('ricochets physically bounce once or twice with decreasing range and only the final impact excavates', () => {
@@ -102,4 +101,36 @@ test('ricochet direct hits detonate without bouncing and viewport edges never re
   state.obstacles = [];
   const miss = traceShot(state, { angle: 135, power: 100, weapon: 'ricochet' }); assert.equal(miss.bounces!.length, 0); assert.equal(miss.explosions.length, 0);
   assert.ok(miss.path.every((point, i, path) => i === 0 || point.x <= path[i - 1].x));
+});
+
+test('missed shots cause no passive late-round damage or unexpected elimination', () => {
+  for (const turn of [40,43,60,79]) {
+    const state = flat(); state.turn = turn; state.tanks[0].hp = 20; state.tanks[1].hp = 1;
+    const result = fireArtilleryShot(state, { angle:45,power:100,weapon:'shell' });
+    assert.deepEqual(result.state.tanks.map(t=>t.hp), [20,1]); assert.deepEqual(result.shot.damage, []);
+    assert.doesNotMatch(result.shot.message, /storm/i); if (turn<79) assert.equal(result.state.phase,'aim');
+  }
+});
+
+test('turn-limit explanations report remaining HP and distinguish wins from tied draws', () => {
+  for (const tied of [false, true]) {
+    const state = flat(); state.turn = 79; state.tanks[0].hp = 100; state.tanks[1].hp = tied ? 100 : 50;
+    const result = skipArtilleryTurn(state);
+    assert.match(result.roundEndReason!, /Turn limit reached \(80 turns\)/); assert.match(result.roundEndReason!, /100 HP/);
+    if (tied) { assert.equal(result.winner, null); assert.match(result.roundEndReason!, /Equal remaining HP.*draw/); }
+    else { assert.equal(result.winner, 0); assert.match(result.roundEndReason!, /50 HP/); assert.match(result.roundEndReason!, /wins on remaining HP/); }
+  }
+});
+
+test('combat eliminations name the weapon and damage', () => {
+  const state = flat(); state.turn = 43; state.tanks[1].x = 140; state.tanks[1].hp = 1;
+  const result = fireArtilleryShot(state, { angle: 90, power: 10, weapon: 'emp' }).state;
+  assert.equal(result.winner, 0); assert.match(result.roundEndReason!, /eliminated by EMP impact \(1 HP lost\)/);
+  assert.doesNotMatch(result.roundEndReason!, /eliminated by the storm/);
+});
+
+test('fall elimination has an explicit round explanation', () => {
+  const falling = flat(); falling.tanks[1].hp = 1; falling.tanks[1].y -= 100;
+  const fallen = fireArtilleryShot(falling, { angle: 45, power: 100, weapon: 'shell' }).state;
+  assert.match(fallen.roundEndReason!, /eliminated by fall damage \(1 HP lost\)/);
 });

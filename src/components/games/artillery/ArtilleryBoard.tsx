@@ -1,9 +1,11 @@
+import { OVERVIEW_ZOOM, CAMERA_STEP, clampCamera, zoomCamera, sceneryTerrain } from './ArtilleryCamera';
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { View, Text, StyleSheet, Image, Pressable } from 'react-native';
 import type { GestureResponderEvent } from 'react-native';
 import { obstacleOutline, obstacleContains } from '../../../engines/artillery-obstacles';
 import { terrainHeight, ARTILLERY_START_HEALTH } from '../../../engines/artillery';
 
+import { boardEvasionFrame, shieldFailureOpacity, empCurrents } from './ArtilleryBoard.types';
 import type { ArtilleryBoardProps, BoardObstacle } from './ArtilleryBoard.types';
 export type { ArtilleryBoardProps } from './ArtilleryBoard.types';
 const COLORS = ['#6cf6d0', '#ffbc62', '#e695ff', '#68b7ff'];
@@ -71,9 +73,10 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, terrain }: {
         }
         for (let part = 0; part + 1 < visible.length; part += 2) {
             const left = visible[part], right = visible[part + 1];
-            const tree = obstacle.kind === 'tree', building = obstacle.kind === 'building';
+            const tree = obstacle.kind === 'tree', building = obstacle.kind === 'building', house = obstacle.kind === 'house';
+            const houseStyle = (obstacle.houseStyle ?? 0) % 8;
             const snow = (scenery === 'aurora' || scenery === 'alpine') && y < .23 && !building;
-            const base = snow ? material.snow : tree ? (y > .76 ? material.bark : material.leaf) : building ? material.wall : material.stone;
+            const base = obstacle.kind === 'wreckage' ? (y < .55 ? '#596b74' : '#829096') : house ? (y < .4 ? houseStyle === 6 ? material.light : houseStyle === 2 || houseStyle === 4 ? material.bark : material.shade : houseStyle === 4 ? material.bark : houseStyle === 5 ? material.light : material.wall) : snow ? material.snow : tree ? (y > .76 ? material.bark : material.leaf) : building ? material.wall : material.stone;
             const windows = building && ((y > .34 && y < .43) || (y > .58 && y < .67));
             bands.push(<View key={`${row}-${part}`} style={{ position: 'absolute', left: left * width, top: row * height / rows, width: (right - left) * width, height: height / rows + .3, overflow: 'hidden', backgroundColor: base }}>
         <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '25%', backgroundColor: snow ? '#FFFFFF44' : material.light, opacity: tree ? .17 : .34 }}/>
@@ -84,7 +87,16 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, terrain }: {
         {windows ? [.25, .6].map(x => <View key={x} style={{ position: 'absolute', left: (x - left) * width, width: width * .13, top: 0, bottom: 0, backgroundColor: material.window, opacity: neon ? .95 : .8 }}/>) : null}
         {building && y > .78 ? <View style={{ position: 'absolute', left: (.43 - left) * width, width: width * .16, top: 0, bottom: 0, backgroundColor: material.shade }}/> : null}
         {health < .99 && y > .16 && y < .85 ? <View style={{ position: 'absolute', left: ((.45 + Math.sin(y * 19) * .06) - left) * width, width: Math.max(1, scale * 1.7), top: 0, bottom: 0, backgroundColor: material.shade }}/> : null}
+        {obstacle.kind === 'wreckage' && y > .6 && y < .8 ? <View style={{ position: 'absolute', left: (.63-left)*width, width: width*.17, top: 0, bottom: 0, backgroundColor: '#15222c' }}/> : null}
         {obstacle.kind === 'rubble' ? Array.from({ length: 7 }, (_, brick) => <View key={`brick${brick}`} style={{ position: 'absolute', left: (brick / 7 - left) * width, width: width * .1, top: 0, bottom: 0, backgroundColor: (brick + Math.floor(row / 9)) % 2 ? material.light : material.shade, opacity: .7 }}/>) : null}
+        {house ? <>
+          {((houseStyle === 0 && y > .52 && y < .7) || (houseStyle === 1 && y > .54 && y < .75) || (houseStyle === 2 && y > .43 && y < .65) || (houseStyle === 3 && ((y > .44 && y < .58) || (y > .7 && y < .84))) || (houseStyle === 4 && y > .52 && y < .72) || (houseStyle === 5 && y > .47 && y < .75) || (houseStyle === 6 && y > .5 && y < .64) || (houseStyle === 7 && y > .47 && y < .7)) ? (houseStyle === 2 || houseStyle === 6 ? [.3] : [.15, .67]).map(x => <View key={x} style={{ position: 'absolute', left: (x - left) * width, width: width * (houseStyle === 2 ? .4 : houseStyle === 6 ? .45 : houseStyle === 1 ? .25 : .18), top: 0, bottom: 0, backgroundColor: material.window }}/>) : null}
+          {houseStyle === 0 && y > .22 && y < .34 ? <View style={{ position: 'absolute', left: (.44 - left) * width, width: width * .12, top: 0, bottom: 0, backgroundColor: material.window }}/> : null}
+          {houseStyle === 4 && y > .42 && row % 5 === 0 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: material.shade }}/> : null}
+          {(houseStyle === 1 && y > .79 && y < .84) || (houseStyle === 3 && y > .63 && y < .67) || (houseStyle === 5 && y > .82 && y < .86) || (houseStyle === 7 && y > .76 && y < .8) ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: material.light }}/> : null}
+          {houseStyle === 7 && y > .8 ? [.1, .35, .6, .85].map(x => <View key={x} style={{ position: 'absolute', left: (x - left) * width, width: width * .08, top: 0, bottom: 0, backgroundColor: material.bark }}/>) : null}
+          {y > .72 && houseStyle !== 7 ? <View style={{ position: 'absolute', left: (.43 - left) * width, width: width * .16, top: 0, bottom: 0, backgroundColor: material.shade }}/> : null}
+        </> : null}
       </View>);
         }
     }
@@ -94,13 +106,35 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, terrain }: {
   </View>;
 }
 const NativeCover = React.memo(NativeCoverShape);
-export default function ArtilleryBoard({ state, angle, power, shot, practiceShot, selectedWeapon = practiceShot?.weapon, extendedGuide, drone, target, countdown, empStatus, onTarget, progress, scenery, styleMode, backdropUrl, onAim, onTankDoubleTap, disabled, reducedMotion }: ArtilleryBoardProps) {
-    const [width, setWidth] = useState(600);
-    const scale = width / 1000;
+export default function ArtilleryBoard({ state: originalState, angle, power, shot, practiceShot, selectedWeapon = practiceShot?.weapon, extendedGuide, drone, droneDirection = 1, airDefenseIntercept, target, targeting, shieldFailure, countdown, empStatus, onTarget, progress, scenery, styleMode, backdropUrl, onAim, onTankDoubleTap, disabled, reducedMotion, viewControlsOffset }: ArtilleryBoardProps) {
+    const [electricPhase, setElectricPhase] = useState(0);
+    const hasEMP = !!empStatus?.disabledIds.length;
+    useEffect(() => {
+      if (!hasEMP || reducedMotion) return;
+      const timer = setInterval(() => setElectricPhase(Date.now() / 3000), 80);
+      return () => clearInterval(timer);
+    }, [hasEMP, reducedMotion]);
+
+    const { state, description: dodgeDescription } = boardEvasionFrame(originalState, shot, progress, reducedMotion);
+    const [viewportWidth, setWidth] = useState(600);
+    const [camera, setCamera] = useState({ zoom: 1, x: 0, y: 0 });
+    const [panMode, setPanMode] = useState(false);
+    const panDrag = useRef<{ x: number; y: number; cameraX: number; cameraY: number } | null>(null);
+    const width = viewportWidth * camera.zoom, scale = width / 1000;
+    const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+    const updateCamera = (zoom: number, x: number, y: number) => setCamera(clampCamera(zoom, x, y));
+    const clearGesture = () => { panDrag.current = null; tankTap.current = null; lastTankTap.current = null; };
+    const changeZoom = (delta: number) => {
+      clearGesture();
+      const next = zoomCamera(camera, delta, state.tanks[state.current]);
+      updateCamera(next.zoom, next.x, next.y);
+      if (next.zoom <= OVERVIEW_ZOOM + 1e-8) setPanMode(false);
+    };
     const tankTap = useRef<{ x: number; y: number; time: number; actor: string; candidate: boolean; moved: boolean } | null>(null);
     const lastTankTap = useRef<{ x: number; y: number; time: number; actor: string } | null>(null);
     const actorKey = `${state.round}:${state.turn}:${state.current}`;
-    useEffect(() => { tankTap.current = null; lastTankTap.current = null; }, [disabled, actorKey, selectedWeapon]);
+    useEffect(() => { clearGesture(); }, [disabled, actorKey, selectedWeapon]);
+    useEffect(() => { clearGesture(); updateCamera(1, 0, 0); setPanMode(false); }, [state.round, state.scene?.seed]);
     const seed = state.scene?.seed ?? 1;
     const noise = (index: number) => {
         let value = Math.imul((seed | 0) ^ (index + 1), 0x45d9f3b);
@@ -113,36 +147,40 @@ export default function ArtilleryBoard({ state, angle, power, shot, practiceShot
     const aim = (event: GestureResponderEvent) => {
         if (selectedWeapon === 'hellfire' || !canAim || !activeTank || width <= 0)
             return;
-        const dx = event.nativeEvent.locationX / scale - activeTank.x;
-        const dy = activeTank.y - 6 - event.nativeEvent.locationY / scale;
+        const dx = camera.x + event.nativeEvent.locationX / scale - activeTank.x;
+        const dy = activeTank.y - 6 - camera.y - event.nativeEvent.locationY / scale;
         const nextAngle = Math.max(5, Math.min(175, Math.round(Math.atan2(Math.max(0, dy), dx) * 180 / Math.PI)));
         const nextPower = Math.max(10, Math.min(100, Math.round(Math.hypot(dx, dy) / 4)));
         onAim?.(nextAngle, nextPower);
     };
     const hitsTank = (x: number, y: number) => {
-      const tx = activeTank.x * scale, ty = (activeTank.y - 6) * scale;
-      return Math.abs(x - tx) <= Math.max(22, 22 * scale) && Math.abs(y - ty) <= Math.max(22, 18 * scale) && state.tanks.every((other, i) => i === state.current || other.hp <= 0 || Math.hypot(x - tx, y - ty) < Math.hypot(x - other.x * scale, y - (other.y - 6) * scale));
+      const tx = (activeTank.x - camera.x) * scale, ty = (activeTank.y - 6 - camera.y) * scale;
+      return Math.abs(x - tx) <= Math.max(22, 22 * scale) && Math.abs(y - ty) <= Math.max(22, 18 * scale) && state.tanks.every((other, i) => i === state.current || other.hp <= 0 || Math.hypot(x - tx, y - ty) < Math.hypot(x - (other.x - camera.x) * scale, y - (other.y - 6 - camera.y) * scale));
     };
     const startGesture = (event: GestureResponderEvent) => {
+      if (panMode && camera.zoom > OVERVIEW_ZOOM + 1e-8) { clearGesture(); panDrag.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY, cameraX: camera.x, cameraY: camera.y }; return; }
       if (!canAim) return;
       const { locationX: x, locationY: y } = event.nativeEvent;
-      const candidate = hitsTank(x, y);
+      const candidate = !targeting && hitsTank(x, y);
       tankTap.current = { x, y, time: Date.now(), actor: actorKey, candidate, moved: false };
       if (!candidate) { lastTankTap.current = null; aim(event); }
     };
     const moveGesture = (event: GestureResponderEvent) => {
+      const pan = panDrag.current;
+      if (pan) { updateCamera(camera.zoom, pan.cameraX - (event.nativeEvent.pageX - pan.x) / scale, pan.cameraY - (event.nativeEvent.pageY - pan.y) / scale); return; }
       if (!canAim) return;
       const tap = tankTap.current;
       if (tap && Math.hypot(event.nativeEvent.locationX - tap.x, event.nativeEvent.locationY - tap.y) > 8) { tap.moved = true; lastTankTap.current = null; }
       if (!tap?.candidate) aim(event);
     };
     const finishGesture = (event: GestureResponderEvent) => {
+      if (panDrag.current) { clearGesture(); return; }
       const tap = tankTap.current, { locationX: x, locationY: y } = event.nativeEvent;
       if (canAim && tap?.candidate && !tap.moved && tap.actor === actorKey && Date.now() - tap.time <= 350 && Math.hypot(x - tap.x, y - tap.y) <= 8 && hitsTank(x, y)) {
         const previous = lastTankTap.current;
         if (previous && previous.actor === actorKey && Date.now() - previous.time <= 350 && Math.hypot(x - previous.x, y - previous.y) <= 18) { lastTankTap.current = null; onTankDoubleTap?.(); }
         else lastTankTap.current = { x, y, time: Date.now(), actor: actorKey };
-      } else { lastTankTap.current = null; if (canAim && tap && !tap.candidate && !tap.moved && tap.actor === actorKey && Date.now() - tap.time <= 500 && Math.hypot(x - tap.x, y - tap.y) <= 8 && selectedWeapon === 'hellfire' && x >= 0 && x <= width && y >= 0 && y <= 560 * scale) onTarget?.({ x: x / scale, y: y / scale }); }
+      } else { lastTankTap.current = null; if (canAim && tap && !tap.candidate && !tap.moved && tap.actor === actorKey && Date.now() - tap.time <= 500 && Math.hypot(x - tap.x, y - tap.y) <= 8 && selectedWeapon === 'hellfire' && x >= 0 && x <= viewportWidth && y >= 0 && y <= viewportWidth * 560 / 1000) { const worldX = camera.x + x / scale, worldY = camera.y + y / scale; if (worldX >= 0 && worldX <= 1000 && worldY >= 0 && worldY <= 560) onTarget?.({ x: worldX, y: worldY }); } }
       tankTap.current = null;
     };
     const retro = styleMode === 'retro', neon = styleMode === 'neon', realistic = styleMode === 'realistic';
@@ -151,23 +189,25 @@ export default function ArtilleryBoard({ state, angle, power, shot, practiceShot
     const terrainColor = neon ? arcade.earth : realistic ? naturalGround : retro ? ({ aurora: '#005544', sunset: '#aa5500', crystal: '#550088', synthwave: '#880055', forest: '#005500', coast: '#aaaa55', alpine: '#555577', lunar: '#777777', gasgiant: '#557799', volcanic: '#553333' }[scenery]) : scenery === 'sunset' ? '#865259' : scenery === 'crystal' ? '#555583' : ['forest', 'coast', 'alpine', 'lunar', 'gasgiant', 'volcanic'].includes(scenery) ? naturalGround : '#21575e';
     const weapon = shot?.weapon ?? 'shell';
     const flightEnd = weapon === 'bunker' ? 0.73 : weapon === 'emp' ? 0.55 : 0.78;
-    const impactStart = weapon === 'bunker' ? 0.73 : weapon === 'emp' ? 0.55 : 0.8;
+    const impactStart = weapon === 'bunker' ? 0.73 : weapon === 'emp' ? 0.55 : weapon === 'grenade' ? 0.78 : 0.8;
     const burrowIndex = Math.max(0, Math.min((shot?.path.length ?? 1) - 1, shot?.burrowStartIndex ?? (shot?.path.length ?? 1) - 1));
     const hasBurrow = weapon === 'bunker' && !!shot?.burrowStart && shot.burrowStartIndex !== undefined;
     const bunkerAt = !hasBurrow ? Math.max(0, Math.min(1, progress / 0.73)) * ((shot?.path.length ?? 1) - 1) : progress < 0.42 ? Math.max(0, progress / 0.42) * burrowIndex : burrowIndex + Math.min(1, (progress - 0.42) / 0.31) * ((shot?.path.length ?? 1) - 1 - burrowIndex);
     const bunkerIndex = Math.floor(bunkerAt);
     const borePrevious = shot?.path[bunkerIndex], boreNext = shot?.path[Math.min(bunkerIndex + 1, shot.path.length - 1)];
     const boreTip = borePrevious && boreNext ? { x: borePrevious.x + (boreNext.x - borePrevious.x) * (bunkerAt - bunkerIndex), y: borePrevious.y + (boreNext.y - borePrevious.y) * (bunkerAt - bunkerIndex) } : undefined;
-    const effectColor = { shell: '#ffe1a7', burst: '#c7a2ff', quake: '#d4b47c', heavy: '#ff795e', drill: '#c0d28b', emp: '#75e6ff', ricochet: '#d4f56b', airstrike: '#f6b65f', bunker: '#d6b278', shellshock: '#f4dc66', hellfire: '#ffab65' }[weapon];
+    const effectColor = { shell: '#ffe1a7', burst: '#c7a2ff', quake: '#d4b47c', heavy: '#ff795e', drill: '#c0d28b', emp: '#75e6ff', ricochet: '#d4f56b', airstrike: '#f6b65f', bunker: '#d6b278', shellshock: '#f4dc66', hellfire: '#ffab65', grenade: '#c1cc79' }[weapon];
     const countdownPosition = target ?? drone;
     const projectileSize = weapon === 'heavy' ? 10 : (weapon === 'drill' || weapon === 'bunker') ? 8 : 6;
-    const empDescription = empStatus && empStatus.remainingSeconds > 0 ? state.tanks.filter(tank => tank.hp > 0 && empStatus.disabledIds.includes(tank.id)).map(tank => tank.name).join(', ') : '';
-    return <View accessibilityLabel={`Scorch battlefield. Round ${state.round}. ${drone ? 'Drone flyover active. ' : ''} ${empDescription ? `EMP disabled: ${empDescription}, ${Math.ceil(empStatus!.remainingSeconds)} seconds remaining. ` : ''}Cover: ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'building').length} buildings, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'rubble').length} rubble piles. Use the angle and power controls to aim.`} onLayout={event => setWidth(event.nativeEvent.layout.width)} onStartShouldSetResponder={() => canAim} onMoveShouldSetResponder={() => canAim} onResponderGrant={startGesture} onResponderMove={moveGesture} onResponderRelease={finishGesture} onResponderTerminate={() => { tankTap.current = null; lastTankTap.current = null; }} style={[styles.board, { aspectRatio: 1000 / 560, borderRadius: retro ? 0 : 14, backgroundColor: retro ? '#00002a' : neon ? arcade.sky : scenery === 'sunset' ? '#472944' : '#112b45' }]}>
-    <View pointerEvents="none" style={StyleSheet.absoluteFillObject}>
-    {backdropUrl ? <Image source={{ uri: backdropUrl }} resizeMode="cover" style={[StyleSheet.absoluteFillObject, { opacity: retro || realistic || neon ? 1 : 0.85 }]}/> : null}
+    useEffect(() => { if (targeting) { clearGesture(); setPanMode(false); } }, [targeting]);
+    const empDescription = empStatus && empStatus.remainingTurns > 0 ? state.tanks.filter(tank => tank.hp > 0 && empStatus.disabledIds.includes(tank.id)).map(tank => tank.name).join(', ') : '';
+    return <View accessibilityLabel={`Scorch battlefield. Round ${state.round}. ${dodgeDescription} ${drone ? 'Drone flyover active. ' : ''} ${airDefenseIntercept ? airDefenseIntercept.phase === 'incoming' ? 'Air defense interceptor incoming.' : 'Drone falling.' : ''} ${empDescription ? `EMP disabled: ${empDescription}, ${Math.ceil(empStatus!.remainingTurns)} turns remaining. ` : ''}Cover: ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'building').length} buildings, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'rubble').length} rubble piles, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'house').length} houses, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'wreckage').length} wreckage pieces. Use the angle and power controls to aim.`} onLayout={event => setWidth(event.nativeEvent.layout.width)} onStartShouldSetResponder={() => canAim || panMode} onMoveShouldSetResponder={() => canAim || panMode} onResponderGrant={startGesture} onResponderMove={moveGesture} onResponderRelease={finishGesture} onResponderTerminate={clearGesture} style={[styles.board, { aspectRatio: 1000 / 560, borderRadius: retro ? 0 : 14, backgroundColor: retro ? '#00002a' : neon ? arcade.sky : scenery === 'sunset' ? '#472944' : '#112b45' }]}>
+    <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', borderRadius: retro ? 0 : 14 }]}><View pointerEvents="none" style={{ position: 'absolute', width, height: 560 * scale, left: -camera.x * scale, top: -camera.y * scale }}>
+    <View style={{position:'absolute',left:-250*scale,top:-140*scale,width:1500*scale,height:840*scale,backgroundColor:retro?'#00002a':neon?arcade.sky:'#112b45'}}/>
+    {backdropUrl ? <Image source={{uri:backdropUrl}} resizeMode="cover" style={{position:'absolute',left:-250*scale,top:(-140-840*.36)*scale,width:1500*scale,height:840*scale,opacity:retro||realistic||neon?1:.85}}/> : null}
     {!backdropUrl && !realistic ? <View style={[styles.moon, { right: '18%', top: '13%', width: width * 0.075, height: width * 0.075, borderRadius: retro ? 0 : width * 0.075, backgroundColor: retro ? '#ffffaa' : neon ? '#ff55dd' : scenery === 'sunset' ? '#ffd292' : '#a8e2e4' }]}/> : null}
     {Array.from({ length: realistic ? 0 : 24 }, (_, i) => <View key={`star${i}`} style={{ position: 'absolute', width: i % 5 === 0 ? 3 : 1, height: i % 5 === 0 ? 3 : 1, backgroundColor: '#e6faff', opacity: 0.4, left: `${noise(i * 2) * 100}%`, top: `${noise(i * 2 + 1) * 52}%` }}/>)}
-    {state.terrain.map((y, i) => <View key={i} style={{ position: 'absolute', left: i * width / (state.terrain.length - 1), top: y * scale, bottom: 0, width: width / (state.terrain.length - 1) + 1, backgroundColor: terrainColor, borderTopWidth: 2, borderTopColor: neon ? arcade.ink : retro ? '#ffffaa' : realistic || ['lunar', 'gasgiant', 'volcanic'].includes(scenery) ? MATERIALS[scenery].light : '#8cd6bc' }}/>)}
+    {sceneryTerrain(state.terrain).map(({x,y}, i) => <View key={i} style={{ position: 'absolute', left: x * scale, top: y * scale, height: (700-y)*scale, width: width / (state.terrain.length - 1) + 1, backgroundColor: terrainColor, borderTopWidth: 2, borderTopColor: neon ? arcade.ink : retro ? '#ffffaa' : realistic || ['lunar', 'gasgiant', 'volcanic'].includes(scenery) ? MATERIALS[scenery].light : '#8cd6bc' }}/>)}
     {retro ? Array.from({ length: 100 }, (_, i) => { const x = (i * 97) % 1000; const ground = terrainHeight(state.terrain, x); return <View key={`dither${i}`} style={{ position: 'absolute', left: x * scale, top: (ground + 10 + (i * 31) % Math.max(1, 550 - ground)) * scale, width: 2, height: 2, backgroundColor: '#000022' }}/>; }) : null}
     {(state.obstacles ?? []).filter(obstacle => obstacle.hp > 0).map(obstacle => <NativeCover key={obstacle.id} obstacle={obstacle} scale={scale} scenery={scenery} terrain={state.terrain} neon={neon} retro={retro}/>)}
     {selectedWeapon !== 'airstrike' && selectedWeapon !== 'hellfire' && activeTank?.hp > 0 && !shotInFlight && !disabled && state.phase === 'aim' ? (() => {
@@ -190,7 +230,7 @@ export default function ArtilleryBoard({ state, angle, power, shot, practiceShot
               <View style={{ position: 'absolute', left: 5, top: 1, width: 14, height: 13, borderRadius: retro ? 0 : 6, backgroundColor: '#d0d6d8' }}><View style={{ left: 3, top: 5, width: 3, height: 4, backgroundColor: '#25303c', position: 'absolute' }}/><View style={{ right: 3, top: 5, width: 3, height: 4, backgroundColor: '#25303c', position: 'absolute' }}/><View style={{ left: 4, top: 11, width: 6, height: 4, backgroundColor: '#d0d6d8', position: 'absolute' }}/></View>
             </View>;
             return <View key={tank.id} style={{ position: 'absolute', left: tank.x * scale - 20, top: tank.y * scale - 17, width: 40, alignItems: 'center' }}>
-        {i === state.current && tank.hp > 0 ? <Text style={{ color, fontSize: 11, position: 'absolute', top: -33 }}>▼</Text> : null}
+        {tank.shield > 0 || shieldFailure?.ids.includes(tank.id) ? <View pointerEvents="none" style={{ position: 'absolute', left: -12, top: -22, width: 60, height: 40, borderTopLeftRadius: 32, borderTopRightRadius: 32, borderWidth: 1 + tank.shield / 50, borderBottomWidth: 0, borderColor: color, opacity: shieldFailure?.ids.includes(tank.id) ? shieldFailureOpacity(shieldFailure.progress, reducedMotion) : .25 + .75 * tank.shield / 50 }}/>:null}{i === state.current && tank.hp > 0 ? <Text style={{ color, fontSize: 11, position: 'absolute', top: -33 }}>▼</Text> : null}
         <View style={{ width: 35, height: 4, backgroundColor: '#101c30', position: 'absolute', top: -14 }}><View style={{ width: `${Math.max(0, Math.min(100, tank.hp / ARTILLERY_START_HEALTH * 100))}%`, height: 4, backgroundColor: tank.hp > ARTILLERY_START_HEALTH * 0.3 ? color : '#ff737e' }}/></View>
         <View style={{ width: 21, height: 4, position: 'absolute', top: 2, left: 17, backgroundColor: color, transformOrigin: 'left center', transform: [{ rotate: `${-rotation}deg` }] }}/>
         <View style={{ width: 26, height: 11, borderTopLeftRadius: retro ? 0 : 9, borderTopRightRadius: retro ? 0 : 9, backgroundColor: color, borderColor: '#eaffff', borderWidth: neon ? 1 : 0, alignItems: 'center' }}><Text style={{ fontSize: 8, color: '#102131', fontWeight: '800' }}>{i + 1}</Text></View>
@@ -199,14 +239,32 @@ export default function ArtilleryBoard({ state, angle, power, shot, practiceShot
         {state.teamMode && width >= 600 ? <Text style={{ color, fontSize: 9, fontWeight: '700' }}>TEAM {(tank.team ?? i % 2) + 1}</Text> : null}
       </View>;
         })}
-    {empStatus && empStatus.remainingSeconds > 0 ? state.tanks.filter(tank => tank.hp > 0 && empStatus.disabledIds.includes(tank.id)).map(tank => <React.Fragment key={`empStatus${tank.id}`}>
-      <View style={{ position: 'absolute', left: tank.x * scale - Math.max(25 * scale, 19), top: (tank.y - 5) * scale - Math.max(17 * scale, 13), width: Math.max(50 * scale, 38), height: Math.max(34 * scale, 26), borderRadius: retro ? 0 : 30, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#89eaff' }}/>
-      <Text style={{ position: 'absolute', left: Math.max(2, Math.min(width - 78, tank.x * scale - 38)), top: Math.max(2, tank.y * scale - 72), width: 76, height: 22, fontSize: 12, lineHeight: 20, fontWeight: '800', textAlign: 'center', color: '#b4f4ff', backgroundColor: '#10263eed', borderWidth: 1, borderColor: '#89eaff', borderRadius: retro ? 0 : 3 }}>EMP {Math.ceil(empStatus.remainingSeconds)}s</Text>
+    {empStatus && empStatus.remainingTurns > 0 ? state.tanks.filter(tank => tank.hp > 0 && empStatus.disabledIds.includes(tank.id)).map(tank => <React.Fragment key={`empStatus${tank.id}`}>
+      {empCurrents(34, electricPhase, reducedMotion).flatMap((points, strand) => points.slice(1).map((p, segment) => {
+        const start = points[segment], dx = (p.x - start.x) * scale, dy = (p.y - start.y) * scale * .65, length = Math.hypot(dx, dy);
+        return <View key={`${strand}-${segment}`} pointerEvents="none" style={{ position: 'absolute', left: (tank.x + start.x) * scale + dx / 2 - length / 2, top: (tank.y - 8 + start.y * .65) * scale + dy / 2, width: length, height: 1.2, backgroundColor: strand % 3 ? '#8bf3ff' : '#c5a6ff', transform: [{ rotate: `${Math.atan2(dy, dx) * 180 / Math.PI}deg` }] }}/>;
+      }))}
+      <Text style={{ position: 'absolute', left: Math.max(2, Math.min(width - 122, tank.x * scale - 60)), top: Math.max(2, tank.y * scale - 72), width: 120, height: 30, fontSize: 14, lineHeight: 27, fontWeight: '800', textAlign: 'center', color: '#082338', backgroundColor: '#75e6ff', borderWidth: 2, borderColor: '#082338', borderRadius: retro ? 0 : 3 }}>EMP · {tank.empTurns ?? empStatus.remainingTurns} TURN{(tank.empTurns ?? empStatus.remainingTurns) === 1 ? '' : 'S'}</Text>
     </React.Fragment>) : null}
+    {airDefenseIntercept ? (() => {
+      const { drone: d, missile: m, phase } = airDefenseIntercept;
+      const t = Math.max(0, Math.min(1, airDefenseIntercept.progress));
+      if (phase === 'falling') return <>
+        {Array.from({length: 6}, (_,i) => { const r = (5+i*2.2)*scale; return <View key={`interceptSmoke${i}`} style={{position:'absolute',left:(d.x-i*4)*scale-r,top:(d.y-i*9)*scale-r,width:r*2,height:r*2,borderRadius:retro?0:r,backgroundColor:'#3a4147',opacity:.32-i*.035}}/>; })}
+        {!reducedMotion && t < .3 ? <View style={{position:'absolute',left:d.x*scale-(8+t*70)*scale,top:d.y*scale-(8+t*70)*scale,width:(8+t*70)*scale*2,height:(8+t*70)*scale*2,borderRadius:100,borderWidth:2,borderColor:'#fff0bb',opacity:1-t/.3}}/> : null}
+      </>;
+      if (!m) return null;
+      const a = Math.atan2(d.y-m.y,d.x-m.x)*180/Math.PI;
+      return <View style={{position:'absolute',left:m.x*scale-65*scale,top:m.y*scale-6*scale,width:75*scale,height:12*scale,transformOrigin:`${65*scale}px ${6*scale}px`,transform:[{rotate:`${a}deg`}]}}>
+        <View style={{position:'absolute',left:0,top:5*scale,width:55*scale,height:2*scale,backgroundColor:'#ffce83',opacity:.6}}/>
+        <View style={{position:'absolute',left:53*scale,top:2*scale,width:6*scale,height:8*scale,backgroundColor:'#8297a4'}}/>
+        <View style={{position:'absolute',left:56*scale,top:3*scale,width:19*scale,height:6*scale,borderRadius:retro?0:4*scale,backgroundColor:'#e6eef2',borderWidth:1,borderColor:'#283c4b'}}/>
+      </View>;
+    })() : null}
     {(() => {
-      const position = drone;
+      const position = airDefenseIntercept?.drone ?? drone;
       const droneScale = Math.max(scale, 28 / 58);
-      return position ? <View style={{ position: 'absolute', left: position.x * scale - 29 * droneScale, top: position.y * scale - 12 * droneScale, width: 58 * droneScale, height: 24 * droneScale }}>
+      return position ? <View style={{ position: 'absolute', left: position.x * scale - 29 * droneScale, top: position.y * scale - 12 * droneScale, width: 58 * droneScale, height: 24 * droneScale, transform: [{ scaleX: droneDirection }, { rotate: `${airDefenseIntercept?.phase === 'falling' ? reducedMotion ? 20 : Math.max(0, Math.min(1, airDefenseIntercept.progress)) * 160 : 0}deg` }] }}>
         <View style={{ position: 'absolute', left: 0, top: 10 * droneScale, width: 55 * droneScale, height: 8 * droneScale, backgroundColor: neon ? '#efff71' : MATERIALS[scenery].light, borderWidth: 1.25, borderColor: neon ? arcade.ink : '#203c50', borderRadius: retro ? 0 : 6 }}/>
         <View style={{ position: 'absolute', left: 21 * droneScale, top: 0, width: 9 * droneScale, height: 24 * droneScale, backgroundColor: neon ? arcade.window : '#91aab8', borderWidth: 1, borderColor: neon ? arcade.ink : '#203c50', transform: [{ rotate: '-35deg' }] }}/>
       </View> : null;
@@ -220,6 +278,17 @@ export default function ArtilleryBoard({ state, angle, power, shot, practiceShot
       const at = weapon === 'bunker' ? bunkerIndex : Math.floor(Math.min(1, progress / flightEnd) * (length - 1));
       const visible = weapon === 'shellshock' && shot.splitIndex !== undefined && at < shot.splitIndex ? paths.slice(0, 1) : paths;
       return visible.map((path, i) => { const index = Math.min(at, path.length - 1), head = weapon === 'bunker' ? boreTip : path[index]; if (!head) return null; const previous = path[Math.max(0, index - 1)]; const missile = weapon === 'hellfire' || weapon === 'airstrike' || weapon === 'bunker';
+        if (weapon === 'grenade') {
+          let distance = 0; for (let step = 1; step <= index; step++) distance += Math.hypot(path[step].x - path[step - 1].x, path[step].y - path[step - 1].y);
+          const remaining = Math.max(0, (shot.fuseDurationMs ?? 5000) * (1 - Math.min(1, progress / flightEnd)) / 1000).toFixed(1);
+          return <View key={`grenade${i}`} style={{ position: 'absolute', left: head.x * scale - 4, top: head.y * scale - 5, width: 8, height: 10 }}>
+            <View style={{ width: 8, height: 10, borderRadius: retro ? 0 : 3, backgroundColor: '#718047', borderColor: '#273b26', borderWidth: 1, transform: [{ rotate: `${reducedMotion ? 0 : distance / 6 * 180 / Math.PI}deg` }] }}>
+              <View style={{ position: 'absolute', top: 2, left: 0, right: 0, height: 1, backgroundColor: '#273b26' }}/><View style={{ position: 'absolute', top: 5, left: 0, right: 0, height: 1, backgroundColor: '#273b26' }}/><View style={{ position: 'absolute', top: 0, bottom: 0, left: 3, width: 1, backgroundColor: '#273b26' }}/>
+              <View style={{ position: 'absolute', top: -3, left: 2, width: 3, height: 3, backgroundColor: '#c1c2a3' }}/><View style={{ position: 'absolute', top: -5, left: 4, width: 3, height: 3, borderRadius: 2, borderWidth: 1, borderColor: '#d7dbc7' }}/>
+            </View>
+            <Text style={{ position: 'absolute', top: -21, left: -12, width: 32, textAlign: 'center', fontSize: 10, lineHeight: 13, fontWeight: '700', backgroundColor: '#15221ce6', color: '#f6e8b4' }}>{remaining}s</Text>
+          </View>;
+        }
         return <View key={`projectile${i}`} style={{ position: 'absolute', left: head.x * scale - (missile ? 7 : 3), top: head.y * scale - 3, width: missile ? 14 : projectileSize, height: 6, borderRadius: retro ? 0 : 3, backgroundColor: effectColor, borderWidth: missile ? 1 : 0, borderColor: '#edf4e8', transform: [{ rotate: `${Math.atan2(head.y - previous.y, head.x - previous.x) * 180 / Math.PI}deg` }] }}>{missile ? <View style={{ position: 'absolute', left: -4, top: 1, width: 4, height: 2, backgroundColor: '#ffd49b' }}/> : null}</View>;
       });
     })() : null}
@@ -265,22 +334,27 @@ export default function ArtilleryBoard({ state, angle, power, shot, practiceShot
         </React.Fragment>;
       }
       if (weapon === 'emp') {
-        const fieldRadius = blast.radius * scale;
-        return <View key={i} style={{ position: 'absolute', left: blast.x * scale - fieldRadius, top: blast.y * scale - fieldRadius, width: fieldRadius * 2, height: fieldRadius * 2, borderRadius: fieldRadius, borderWidth: 1, borderStyle: 'dashed', borderColor: '#adf4ff', backgroundColor: '#67dfff18' }}>
-          {[0, 1, 2].map(wave => {
-            const fraction = reducedMotion ? 0.3 + wave * 0.3 : Math.max(0, Math.min(1, (t - wave * 0.16) / (0.68 - wave * 0.1)));
-            const radius = Math.max(0, fieldRadius - 2) * fraction;
-            return fraction > 0 ? <View key={wave} style={{ position: 'absolute', left: fieldRadius - radius - 1, top: fieldRadius - radius - 1, width: radius * 2, height: radius * 2, borderRadius: radius, borderWidth: wave === 0 ? 2 : 1, borderColor: wave === 1 ? '#b6a2ff' : '#75e6ff', opacity: reducedMotion ? 0.75 : 0.9 - fraction * 0.45 }}/> : null;
-          })}
-          {!reducedMotion ? Array.from({ length: 8 }, (_, spark) => <View key={`spark${spark}`} style={{ position: 'absolute', left: fieldRadius - 2 + Math.cos(spark * Math.PI / 4) * fieldRadius * 0.78, top: fieldRadius - 2 + Math.sin(spark * Math.PI / 4) * fieldRadius * 0.78, width: 3, height: 2, backgroundColor: spark % 2 ? '#b6a2ff' : '#adf4ff', transform: [{ rotate: `${spark * 45}deg` }] }}/>) : null}
-        </View>;
+        return <React.Fragment key={i}>{empCurrents(blast.radius, t, reducedMotion).flatMap((points, strand) => points.slice(1).map((point, segment) => {
+          const start = points[segment], dx = (point.x - start.x) * scale, dy = (point.y - start.y) * scale, length = Math.hypot(dx, dy);
+          return <View key={`${strand}-${segment}`} pointerEvents="none" style={{ position: 'absolute', left: (blast.x + start.x) * scale + dx / 2 - length / 2, top: (blast.y + start.y) * scale + dy / 2, width: length, height: 2, backgroundColor: strand % 3 ? '#96f4ff' : '#c5a6ff', opacity: reducedMotion ? .8 : 1 - t * .85, transform: [{ rotate: `${Math.atan2(dy, dx) * 180 / Math.PI}deg` }] }}/>;
+        }))}</React.Fragment>;
       }
+
       const radius = blast.radius * (0.3 + t * 0.9) * scale;
       return <View key={i} style={{ position: 'absolute', left: blast.x * scale - radius, top: blast.y * scale - radius, width: radius * 2, height: radius * 2, borderRadius: radius, backgroundColor: weapon === 'drill' ? '#a88a6266' : effectColor + '55', borderWidth: weapon === 'drill' ? 0 : 2, borderColor: effectColor, opacity: 1 - t * 0.4 }}>
         {weapon === 'drill' && !reducedMotion ? [0, 1, 2, 3, 4].map(chunk => <View key={chunk} style={{ position: 'absolute', left: radius + Math.cos(Math.PI + chunk * Math.PI / 4) * radius * 0.85, top: radius + Math.sin(Math.PI + chunk * Math.PI / 4) * radius - 3, width: 3, height: 3 + chunk % 2, backgroundColor: chunk % 2 ? '#c5a67b' : '#685945' }}/>) : null}
       </View>;
     }) : null}
     </View>
+    </View>
+    <View style={{ position: 'absolute', left: viewControlsOffset?.left ?? 8, top: viewControlsOffset?.top ?? 8, flexDirection: 'row', gap: 3, alignItems: 'center', zIndex: 5 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Zoom out" disabled={camera.zoom <= OVERVIEW_ZOOM + 1e-8} onPress={() => changeZoom(-CAMERA_STEP)} style={[styles.viewControl, { opacity: camera.zoom <= OVERVIEW_ZOOM + 1e-8 ? 0.45 : 1 }]}><Text style={styles.viewControlText}>−</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Zoom in" disabled={camera.zoom >= 2.5} onPress={() => changeZoom(CAMERA_STEP)} style={[styles.viewControl, { opacity: camera.zoom >= 2.5 ? 0.45 : 1 }]}><Text style={styles.viewControlText}>+</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Fit whole battlefield" onPress={() => { clearGesture(); updateCamera(1, 0, 0); setPanMode(false); }} style={styles.viewControl}><Text style={styles.viewControlText}>⛶</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Pan battlefield; turn off to aim" accessibilityState={{ selected: panMode, disabled: camera.zoom <= OVERVIEW_ZOOM + 1e-8 }} disabled={camera.zoom <= OVERVIEW_ZOOM + 1e-8} onPress={() => { clearGesture(); setPanMode(value => !value); }} style={[styles.viewControl, { opacity: camera.zoom <= OVERVIEW_ZOOM + 1e-8 ? 0.45 : 1, backgroundColor: panMode ? '#75e6ff' : '#102538' }]}><Text style={[styles.viewControlText, { color: panMode ? '#082338' : '#e7f8ff' }]}>↔</Text></Pressable>
+      <Text accessibilityLiveRegion="polite" style={{ color: '#e7f8ff', fontSize: 10, minWidth: 28, textAlign: 'center' }}>{Math.round(camera.zoom / OVERVIEW_ZOOM * 100)}%</Text>
+    </View>
+    {panMode ? <Text pointerEvents="none" style={{ position: 'absolute', top: (viewControlsOffset?.top ?? 8) + 36, left: viewControlsOffset?.left ?? 8, padding: 3, borderRadius: 5, backgroundColor: '#071724ed', color: '#e7f8ff', fontSize: 12 }}>Drag to pan · turn Pan off to aim</Text> : null}
   </View>;
 }
-const styles = StyleSheet.create({ board: { width: '100%', borderRadius: 14, overflow: 'hidden' }, moon: { position: 'absolute', opacity: 0.7 } });
+const styles = StyleSheet.create({ viewControl: { width: 32, height: 32, minWidth: 32, minHeight: 32, paddingHorizontal: 0, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#7193a5', borderRadius: 7, backgroundColor: '#102538' }, viewControlText: { color: '#e7f8ff', fontSize: 18, fontWeight: '700' }, board: { width: '100%', borderRadius: 14, overflow: 'visible' }, moon: { position: 'absolute', opacity: 0.7 } });

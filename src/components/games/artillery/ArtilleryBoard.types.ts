@@ -6,20 +6,25 @@ export type BoardTank = {
   y: number;
   hp: number;
   shield: number;
+  empTurns?: number;
   team?: number;
 };
 
-export type BoardObstacle = { id: string | number; kind?: 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble'; x: number; y: number; width: number; height: number; hp: number; maxHp: number };
-export type BoardShot = { weapon?: 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire'; droneOrigin?: { x: number; y: number }; target?: { x: number; y: number }; guidanceEndIndex?: number; splitPoint?: { x: number; y: number }; splitIndex?: number; burrowStartIndex?: number; burrowStart?: { x: number; y: number }; path: { x: number; y: number }[]; paths?: { x: number; y: number }[][]; explosions: { x: number; y: number; radius: number }[]; shockwaves?: { x: number; y: number; radius: number }[]; bounces?: { x: number; y: number }[]; message?: string };
+export type BoardObstacle = { id: string | number; kind?: 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble' | 'house' | 'wreckage'; houseStyle?: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number };
+export type BoardShot = { evasions?: { tankId: number; from: { x: number; y: number }; to: { x: number; y: number }; pathIndex: number; triggerIndex: number; triggerProgress: number }[]; weapon?: 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire' | 'grenade'; fuseDurationMs?: number; droneOrigin?: { x: number; y: number }; target?: { x: number; y: number }; guidanceEndIndex?: number; splitPoint?: { x: number; y: number }; splitIndex?: number; burrowStartIndex?: number; burrowStart?: { x: number; y: number }; path: { x: number; y: number }[]; paths?: { x: number; y: number }[][]; explosions: { x: number; y: number; radius: number }[]; shockwaves?: { x: number; y: number; radius: number }[]; bounces?: { x: number; y: number }[]; message?: string };
 
 export type ArtilleryBoardProps = {
   state: { terrain: number[]; tanks: BoardTank[]; current: number; wind: number; round: number; revision: number; turn: number; phase: 'aim' | 'over'; winner: unknown; teamMode?: boolean; obstacles?: BoardObstacle[]; scene?: { seed: number } };
   selectedWeapon?: NonNullable<BoardShot['weapon']>;
   extendedGuide?: boolean;
+  droneDirection?: 1 | -1;
   drone?: { x: number; y: number };
+  airDefenseIntercept?: { drone: { x: number; y: number }; missile?: { x: number; y: number }; progress: number; phase: 'incoming' | 'falling' };
   target?: { x: number; y: number };
+  targeting?: boolean;
+  shieldFailure?: { ids: (string | number)[]; progress: number };
   countdown?: number;
-  empStatus?: { disabledIds: (string | number)[]; remainingSeconds: number };
+  empStatus?: { disabledIds: (string | number)[]; remainingTurns: number };
   onTarget?: (point: { x: number; y: number }) => void;
   angle: number;
   power: number;
@@ -33,4 +38,52 @@ export type ArtilleryBoardProps = {
   disabled?: boolean;
   reducedMotion?: boolean;
   backdropUrl?: string;
+  viewControlsOffset?: { top: number; left: number };
 };
+
+// Use recorded endpoints rather than offsets: committed state may already contain the dodge.
+export function boardEvasionFrame(state: ArtilleryBoardProps['state'], shot: BoardShot | null | undefined, progress: number, reducedMotion?: boolean) {
+  if (!shot?.evasions?.length) return { state, description: '' };
+  const flightEnd = shot.weapon === 'emp' ? .55 : shot.weapon === 'bunker' ? .73 : .78;
+  const dodging: string[] = [];
+  const tanks = state.tanks.map(tank => {
+    const dodge = shot.evasions!.find(event => event.tankId === tank.id);
+    if (!dodge) return tank;
+    let start = dodge.triggerProgress * flightEnd;
+    if (shot.weapon === 'bunker' && shot.burrowStart && shot.burrowStartIndex !== undefined) {
+      const entry = shot.burrowStartIndex;
+      start = dodge.triggerIndex <= entry
+        ? dodge.triggerIndex / Math.max(1, entry) * .42
+        : .42 + (dodge.triggerIndex - entry) / Math.max(1, shot.path.length - 1 - entry) * (.73 - .42);
+    }
+    start = Math.max(0, Math.min(flightEnd, start));
+    const duration = Math.max(.001, Math.min(.078, flightEnd - start));
+    const fraction = progress >= flightEnd ? 1 : Math.max(0, Math.min(1, (progress - start) / duration));
+    const t = reducedMotion ? progress >= start ? 1 : 0 : fraction * fraction * (3 - 2 * fraction);
+    if (progress >= start && progress <= start + duration && progress < flightEnd) dodging.push(tank.name);
+    return { ...tank, x: dodge.from.x + (dodge.to.x - dodge.from.x) * t, y: dodge.from.y + (dodge.to.y - dodge.from.y) * t };
+  });
+  return { state: { ...state, tanks }, description: dodging.length ? `Dodge: ${dodging.join(', ')}.` : '' };
+}
+
+// Two brief pulses, then fade out. Reduced motion uses a steady fade.
+export function shieldFailureOpacity(progress: number, reducedMotion?: boolean) {
+  const t = Math.max(0, Math.min(1, progress));
+  return (1 - t) * (reducedMotion ? .65 : t < .18 || t > .34 && t < .56 ? .85 : .12);
+}
+
+// Deterministic branching currents shared by canvas and native renderers.
+export function empCurrents(radius: number, progress: number, reducedMotion?: boolean) {
+  const phase = reducedMotion ? .5 : progress;
+  return Array.from({ length: 14 }, (_, strand) => {
+    const angle = strand * Math.PI * 2 / 14;
+    const reach = radius * (.65 + .3 * Math.sin(strand * 4.1) ** 2);
+    const points = Array.from({ length: 9 }, (_, step) => {
+      const r = reach * step / 8;
+      const bend = Math.sin(step * 2.7 + strand * 3 + phase * 17) * .14 + Math.sin(phase * 6 + strand) * step / 35;
+      return { x: Math.cos(angle + bend) * r, y: Math.sin(angle + bend) * r };
+    });
+    const root = points[5], tip = points[6];
+    return [points, [root, { x: tip.x + Math.cos(angle + 1) * radius * .12, y: tip.y + Math.sin(angle + 1) * radius * .12 }]];
+  }).flat();
+}

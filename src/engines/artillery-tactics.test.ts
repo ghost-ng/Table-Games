@@ -20,12 +20,12 @@ test('Quake damages tanks and cover across a 150-unit ground area beyond its sma
   assert.equal(fireArtilleryShot(team, aim).state.tanks[2].hp, 150);
 });
 
-test('destroyed buildings become live low rubble after the whole salvo, then rubble can be destroyed', () => {
-  const state = flat(); state.obstacles = [{ id: 7, kind: 'building', x: 200, y: 195, width: 40, height: 170, hp: 10, maxHp: 60 }];
+for (const kind of ['building', 'tree', 'mountain', 'boulder', 'rock', 'house'] as const) test(`destroyed ${kind} leaves live rubble until a later shot clears it`, () => {
+  const state = flat(); state.obstacles = [{ id: 7, kind, x: 200, y: 195, width: 40, height: 170, hp: 10, maxHp: 60 }];
   const after = fireArtilleryShot(state, { angle: 5, power: 50, weapon: 'burst' }).state;
   const rubble = after.obstacles[0];
   assert.equal(rubble.id, 7); assert.equal(rubble.kind, 'rubble'); assert.equal(rubble.width, 40); assert.equal(rubble.height, 24);
-  assert.equal(rubble.hp, 30); assert.equal(rubble.maxHp, 30); assert.equal(state.obstacles[0].kind, 'building');
+  assert.equal(rubble.hp, 30); assert.equal(rubble.maxHp, 30); assert.equal(state.obstacles[0].kind, kind);
   assert.equal(obstacleContains(rubble, rubble.x, rubble.y + rubble.height * 0.6), true);
   after.current = 0;
   let hit: ArtilleryAim | undefined;
@@ -56,16 +56,14 @@ test('wind holds for deterministic two-to-four completed normal turns and timeou
   }
 });
 
-test('EMP bonus acquisition does not advance weather; completing or expiring that turn does', () => {
+test('EMP completes a normal weather turn and the victim timeout completes another', () => {
   const state = flat(); state.scene.wind = 30; state.wind = 0; state.windTurns = state.windHoldTurns - 1; state.tanks[1].x = 140;
-  const stunned = fireArtilleryShot(state, { angle: 90, power: 10, weapon: 'emp' }, state.revision, { now: 1000 }).state;
-  assert.ok(stunned.empWindow); assert.equal(stunned.wind, 0); assert.equal(stunned.windTurns, state.windTurns); assert.equal(stunned.windTick, state.windTick);
+  const stunned = fireArtilleryShot(state, { angle: 90, power: 10, weapon: 'emp' }).state;
+  assert.equal(stunned.windTick, 1); assert.equal(stunned.windTurns, 0); assert.equal(stunned.tanks[1].empTurns, 3);
   assert.equal(advanceArtilleryWind(stunned), stunned);
-  const expired = expireArtilleryEMPWindow(stunned, stunned.empWindow!.deadline);
-  assert.equal(expired.windTick, 1); assert.equal(expired.windTurns, 0);
-  const fired = fireArtilleryShot(stunned, { angle: 45, power: 100, weapon: 'shell' }, stunned.revision, { now: 2000 }).state;
-  assert.equal(fired.windTick, 1); assert.equal(fired.windTurns, 0);
-  expired.phase = 'over'; const round = nextArtilleryRound(expired); assert.equal(round.windTurns, 0); assert.equal(round.windTick, 0); assert.ok(round.windHoldTurns >= 2);
+  assert.equal(expireArtilleryEMPWindow(stunned, 999999), stunned);
+  const expired = skipArtilleryTurn(stunned); assert.equal(expired.windTurns, 1); assert.equal(expired.tanks[1].empTurns, 2);
+  expired.phase = 'over'; const round = nextArtilleryRound(expired); assert.equal(round.windTurns, 0); assert.equal(round.windTick, 0);
 });
 
 test('rubble itself intercepts low projectiles and stops colliding once cleared', () => {

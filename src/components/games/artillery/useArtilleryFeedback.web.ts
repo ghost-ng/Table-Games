@@ -6,13 +6,24 @@ export function useArtilleryFeedback(options:FeedbackOptions):FeedbackController
  const context=useRef<AudioContext|null>(null),master=useRef<GainNode|null>(null);
  const audioConstructor=typeof window==='undefined'?undefined:window.AudioContext||(window as unknown as {webkitAudioContext?:typeof AudioContext}).webkitAudioContext;
  const soundAvailable=!!audioConstructor,hapticsAvailable=typeof navigator!=='undefined'&&typeof navigator.vibrate==='function';
- const unlock=useCallback(()=>{try{if(!context.current&&audioConstructor){context.current=new audioConstructor();master.current=context.current.createGain();master.current.connect(context.current.destination);}if(master.current)master.current.gain.value=settings.current.soundEnabled?Math.max(0,Math.min(1,settings.current.volume))*.3:0;if(context.current?.state==='suspended')void context.current.resume().catch(()=>{});}catch{/* Device policy may deny audio. */}},[audioConstructor]);
- useEffect(()=>{if(master.current&&context.current)master.current.gain.setTargetAtTime(options.soundEnabled?Math.max(0,Math.min(1,options.volume))*.3:0,context.current.currentTime,.015);},[options.soundEnabled,options.volume]);
- useEffect(()=>()=>{const audio=context.current;context.current=null;master.current=null;if(audio&&audio.state!=='closed')void audio.close().catch(()=>{});if(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function')navigator.vibrate(0);},[]);
- const play=useCallback((event:FeedbackEvent,weapon?:ArtilleryWeapon)=>{
-  const prefs=settings.current;
-  if(prefs.hapticsEnabled&&typeof navigator!=='undefined'&&typeof navigator.vibrate==='function'){try{navigator.vibrate(event==='impact'?[12,20,22]:event==='win'?[15,40,15]:event==='move'?5:10);}catch{/* Optional device feedback. */}}
-  const audio=context.current,out=master.current;if(!prefs.soundEnabled||!audio||!out||audio.state!=='running')return;
+ const resuming=useRef<Promise<void>|null>(null),generation=useRef(0);
+ const ensureAudio=useCallback((retry=false)=>{
+  try{
+   if((!context.current||context.current.state==='closed')&&audioConstructor){context.current=new audioConstructor();master.current=context.current.createGain();master.current.connect(context.current.destination);resuming.current=null;}
+   const audio=context.current;
+   if(master.current)master.current.gain.value=settings.current.soundEnabled?Math.max(0,Math.min(1,settings.current.volume))*.3:0;
+   // Safari can report "interrupted" after backgrounding or an audio interruption.
+   if(audio&&audio.state!=='running'&&audio.state!=='closed'&&(retry||!resuming.current)){
+    const pending:Promise<void>=audio.resume().catch(()=>{}).finally(()=>{if(resuming.current===pending)resuming.current=null;});
+    resuming.current=pending;
+   }
+   return audio;
+  }catch{return null;}
+ },[audioConstructor]);
+ const unlock=useCallback(()=>{ensureAudio(true);},[ensureAudio]);
+ useEffect(()=>{if(!options.soundEnabled)generation.current++;if(master.current&&context.current)master.current.gain.setTargetAtTime(options.soundEnabled?Math.max(0,Math.min(1,options.volume))*.3:0,context.current.currentTime,.015);},[options.soundEnabled,options.volume]);
+ useEffect(()=>()=>{const audio=context.current;generation.current++;context.current=null;master.current=null;resuming.current=null;if(audio&&audio.state!=='closed')void audio.close().catch(()=>{});if(typeof navigator!=='undefined'&&typeof navigator.vibrate==='function')navigator.vibrate(0);},[]);
+ const synthesize=useCallback((audio:AudioContext,out:GainNode,event:FeedbackEvent,weapon?:ArtilleryWeapon)=>{
   const now=audio.currentTime;
   const tone=(start:number,end:number,duration:number,delay=0,type:OscillatorType='triangle',level=.6)=>{const osc=audio.createOscillator(),gain=audio.createGain();osc.type=type;osc.frequency.setValueAtTime(start,now+delay);osc.frequency.exponentialRampToValueAtTime(Math.max(20,end),now+delay+duration);gain.gain.setValueAtTime(.001,now+delay);gain.gain.exponentialRampToValueAtTime(level,now+delay+.008);gain.gain.exponentialRampToValueAtTime(.001,now+delay+duration);osc.connect(gain);gain.connect(out);osc.start(now+delay);osc.stop(now+delay+duration+.01);osc.onended=()=>{osc.disconnect();gain.disconnect();};};
   try{
@@ -26,5 +37,26 @@ export function useArtilleryFeedback(options:FeedbackOptions):FeedbackController
    else if(event==='win')[440,554,659,880].forEach((note,i)=>tone(note,note,.18,i*.09,'triangle',.35));
   }catch{/* Audio loss must never interrupt a match. */}
  },[]);
+ const playSound=useCallback((event:FeedbackEvent,weapon?:ArtilleryWeapon)=>{
+  if(!settings.current.soundEnabled)return;
+  const audio=ensureAudio(),out=master.current,version=generation.current,requestedAt=Date.now();
+  if(!audio||!out)return;
+  const playWhenReady=()=>{
+   // Never replay a stale shot after a long interruption, mute, or unmount.
+   if(context.current!==audio||generation.current!==version||!settings.current.soundEnabled||audio.state!=='running'||Date.now()-requestedAt>1000)return;
+   synthesize(audio,out,event,weapon);
+  };
+  if(audio.state==='running')playWhenReady();
+  else if(resuming.current)void resuming.current.then(playWhenReady);
+ },[ensureAudio,synthesize]);
+ const play=useCallback((event:FeedbackEvent,weapon?:ArtilleryWeapon)=>{
+  if(settings.current.hapticsEnabled&&typeof navigator!=='undefined'&&typeof navigator.vibrate==='function'){try{navigator.vibrate(event==='impact'?[12,20,22]:event==='win'?[15,40,15]:event==='move'?5:10);}catch{/* Optional device feedback. */}}
+  playSound(event,weapon);
+ },[playSound]);
+ const wasEnabled=useRef(options.soundEnabled);
+ useEffect(()=>{
+  if(options.soundEnabled&&!wasEnabled.current)playSound('shield');
+  wasEnabled.current=options.soundEnabled;
+ },[options.soundEnabled,playSound]);
  return {unlock,play,hapticsAvailable,soundAvailable};
 }

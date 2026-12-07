@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { obstacleOutline, obstacleContains, type ArtilleryObstacleKind } from './artillery-obstacles';
 import { createArtilleryGame, ARTILLERY_MAX_OBSTACLES, traceShot, settleArtilleryObstacle } from './artillery';
-const kinds: ArtilleryObstacleKind[] = ['tree', 'mountain', 'building', 'boulder', 'rock'];
+const kinds: ArtilleryObstacleKind[] = ['tree', 'mountain', 'building', 'boulder', 'rock', 'house'];
 
 test('each kind has its own bounded silhouette and collision excludes empty top corners', () => {
   const outlines = kinds.map(kind => obstacleOutline(kind));
-  assert.equal(new Set(outlines.map(outline => JSON.stringify(outline))).size, 5);
+  assert.equal(new Set(outlines.map(outline => JSON.stringify(outline))).size, 6);
   for (const kind of kinds) {
     const obstacle = { kind, x: 200, y: 100, width: 100, height: 100 };
     assert.ok(obstacleOutline(kind).every(p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1));
@@ -32,7 +32,7 @@ test('seeded mixed cover includes every kind, stays separated and fills requeste
   for (let seed = 1; seed <= 200; seed++) for (const players of [2,3,4]) for (const teamMode of [false,true]) {
     const state = createArtilleryGame({ players, teamMode, humanCount: 1, scene: { seed: seed * 997, obstacles: 6 } });
     assert.equal(state.obstacles.length, 6, `seed ${seed}, players ${players}, teamMode ${teamMode}`);
-    assert.equal(new Set(state.obstacles.map(o => o.kind)).size, 5);
+    assert.equal(new Set(state.obstacles.map(o => o.kind)).size, 6);
     for (const obstacle of state.obstacles) {
       assert.ok(obstacle.width >= 18 && obstacle.width <= 110 && obstacle.height >= 18 && obstacle.height <= (obstacle.kind === 'building' ? 240 : 140));
       assert.ok(state.tanks.every(tank => Math.abs(tank.x - obstacle.x) >= obstacle.width / 2 + 45));
@@ -43,7 +43,7 @@ test('seeded mixed cover includes every kind, stays separated and fills requeste
     const options = { players: 4, humanCount: 1, scene: { seed: 4321, obstacles: count } };
     const state = createArtilleryGame(options);
     assert.equal(state.obstacles.length, count); assert.deepEqual(state, createArtilleryGame(options));
-    assert.equal(new Set(state.obstacles.map(o => o.kind)).size, Math.min(count, 5));
+    assert.equal(new Set(state.obstacles.map(o => o.kind)).size, Math.min(count, 6));
   }
 });
 
@@ -104,4 +104,17 @@ test('seeded size classes produce visibly small and large cover in sparse and de
     assert.ok(Math.max(...heights) / Math.min(...heights) > 2);
     if (count <= 6) { assert.ok(Math.max(...heights) >= 110); assert.ok(Math.min(...heights) <= 35); }
   }
+});
+
+test('seeded houses use all eight styles and remain much smaller than tall buildings', () => {
+  const variants=new Set<number>(); let tallestBuilding=0;
+  for(let seed=1;seed<=200;seed++) {
+    const state=createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:6}});
+    const house=state.obstacles.find(o=>o.kind==='house')!; assert.ok(house);
+    assert.ok(Number.isInteger(house.houseStyle)&&house.houseStyle!>=0&&house.houseStyle!<8); variants.add(house.houseStyle!);
+    assert.ok(house.width>=18&&house.width<=46);assert.ok(house.height>=18&&house.height<=56);
+    tallestBuilding=Math.max(tallestBuilding,...state.obstacles.filter(o=>o.kind==='building').map(o=>o.height));
+    assert.deepEqual(state,createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:6}}));
+  }
+  assert.equal(variants.size,8);assert.ok(tallestBuilding>56*2);
 });

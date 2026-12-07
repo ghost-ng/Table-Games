@@ -1,7 +1,9 @@
-export type ArtilleryObstacleKind = 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble';
+export type ArtilleryObstacleKind = 'wreckage' | 'house' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble';
 export interface ObstaclePoint { x: number; y: number }
 export interface ObstacleGeometry { kind?: ArtilleryObstacleKind; x: number; y: number; width: number; height: number }
 const outlines: Record<ArtilleryObstacleKind, readonly ObstaclePoint[]> = {
+  wreckage: [[0,1],[0.08,0.5],[0.28,0.45],[0.4,0],[0.62,0.14],[0.74,0.52],[0.94,0.6],[1,1]].map(([x,y])=>({x,y})),
+  house: [[0,1],[0,0.38],[0.5,0],[1,0.38],[1,1]].map(([x,y]) => ({x,y})),
   rubble: [[0,1],[0.08,0.6],[0.23,0.3],[0.34,0.53],[0.49,0],[0.61,0.38],[0.76,0.2],[0.89,0.65],[1,1]].map(([x,y]) => ({x,y})),
   tree: [[0.5,0],[0.76,0.28],[0.65,0.28],[0.91,0.52],[0.76,0.52],[1,0.77],[0.59,0.77],[0.59,1],[0.41,1],[0.41,0.77],[0,0.77],[0.24,0.52],[0.09,0.52],[0.35,0.28],[0.24,0.28]].map(([x,y]) => ({x,y})),
   mountain: [[0,1],[0.17,0.65],[0.28,0.59],[0.48,0],[0.61,0.32],[0.7,0.39],[1,1]].map(([x,y]) => ({x,y})),

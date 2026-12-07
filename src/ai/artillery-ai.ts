@@ -5,15 +5,20 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
   if (!['easy', 'normal', 'hard'].includes(difficulty)) throw new Error('Invalid AI difficulty.');
   const actor = state.tanks[state.current];
   if (state.phase !== 'aim' || !actor || actor.hp <= 0) throw new Error('No active tank to aim.');
-  const evaluationNow = state.empWindow ? state.empWindow.deadline - 1 : 0;
   const score = (aim: ArtilleryAim) => {
-    const { state: outcome, shot } = fireArtilleryShot(state, aim, undefined, { now: evaluationNow });
+    const { state: outcome, shot } = fireArtilleryShot(state, aim);
     if (!shot.explosions.length) return -10000;
-    let value = outcome.empWindow ? ARTILLERY_WEAPONS.shell.damage * 0.8 : 0, closest = Infinity;
+    let value = 0, closest = Infinity;
     for (let i = 0; i < state.tanks.length; i++) {
       const tank = state.tanks[i], after = outcome.tanks[i];
       const friendly = state.teamMode && tank.team === actor.team;
       const benefit = (tank.hp - after.hp) + (tank.shield - after.shield) * 0.65;
+      // Reward newly denied support, not a nonexistent extra shot.
+      if (tank.id !== actor.id && !friendly && after.hp > 0 && after.empTurns > tank.empTurns) {
+        const hellfire = state.rules.practice || tank.ammo.hellfire > 0;
+        const airstrike = state.rules.practice || (state.airstrike.unlocked && !state.airstrike.used && tank.ammo.airstrike > 0);
+        value += (hellfire ? 20 : 0) + (airstrike ? 8 : 0);
+      }
       value += benefit * (tank.id === actor.id ? -2 : friendly ? 0 : 1);
     }
     for (const explosion of shot.explosions) {
@@ -44,8 +49,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
     for (let power = Math.max(10, center.power - step); power <= Math.min(100, center.power + step); power += refinement) {
       for (const weapon of ARTILLERY_WEAPON_ORDER) {
         if (weapon === 'hellfire') continue;
-        if (weapon !== 'shell' && (!specialTurn || difficulty === 'normal' && !['burst', 'heavy', 'drill', 'ricochet'].includes(weapon))) continue;
-        if (weapon === 'emp' && state.empWindow) continue;
+        if (weapon !== 'shell' && (!specialTurn || difficulty === 'normal' && !['grenade', 'burst', 'heavy', 'ricochet'].includes(weapon))) continue;
         if (!hasArtilleryWeapon(state, weapon)) continue;
         const candidate = { angle, power, weapon }, value = score(candidate);
         if (value > bestScore) { best = candidate; bestScore = value; }
@@ -68,7 +72,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
 
 /** Move only for a meaningful firing-position improvement; preserve fuel otherwise. */
 export function chooseArtilleryMove(state: ArtilleryState): -1 | 1 | null {
-  if (state.phase !== 'aim' || state.matchOver || state.empWindow) return null;
+  if (state.phase !== 'aim' || state.matchOver) return null;
   const actor = state.tanks[state.current];
   if (!actor || actor.fuel < 10 || state.movementUsed >= 40) return null;
   const enemies = state.tanks.filter(tank => tank.hp > 0 && tank.id !== actor.id && (!state.teamMode || tank.team !== actor.team));

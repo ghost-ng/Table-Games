@@ -16,11 +16,13 @@ import Windsock from '../../src/components/games/artillery/Windsock';
 import { useArtilleryFeedback } from '../../src/components/games/artillery/useArtilleryFeedback';
 import { initialTankAim, setTankAim, nudgeTankAim, type TankAimMemory } from '../../src/components/games/artillery/aimMemory';
 import ArtilleryBoard from '../../src/components/games/artillery/ArtilleryBoard';
-import { ARTILLERY_DRONE_PASS_SECONDS, createArtilleryGame, getArtilleryDronePosition, hasArtilleryWeapon, moveArtilleryTank, skipArtilleryTurn, generateArtilleryBotNames, fireArtilleryShot, activateShield, nextArtilleryRound, DEFAULT_ARTILLERY_SCENE, ARTILLERY_MIN_OBSTACLES, ARTILLERY_MAX_OBSTACLES, expireArtilleryEMPWindow, ARTILLERY_EMP_WINDOW_MS, ARTILLERY_START_HEALTH, ARTILLERY_WEAPON_ORDER, ARTILLERY_WEAPONS } from '../../src/engines/artillery';
+import { ARTILLERY_DRONE_PASS_SECONDS, ARTILLERY_AIR_DEFENSE_INTERCEPT_MS, activateArtilleryAirDefense, activateArtilleryCrabWalk, getArtilleryAirDefense, resolveArtilleryDroneInterception, terrainHeight, createArtilleryGame, getArtilleryDronePosition, hasArtilleryWeapon, moveArtilleryTank, skipArtilleryTurn, generateArtilleryBotNames, fireArtilleryShot, activateShield, nextArtilleryRound, DEFAULT_ARTILLERY_SCENE, ARTILLERY_MIN_OBSTACLES, ARTILLERY_MAX_OBSTACLES, expireArtilleryEMPWindow, ARTILLERY_EMP_WINDOW_MS, ARTILLERY_START_HEALTH, ARTILLERY_WEAPON_ORDER, ARTILLERY_WEAPONS } from '../../src/engines/artillery';
 import { chooseArtilleryShot, chooseArtilleryMove } from '../../src/ai/artillery-ai';
 type Game = ReturnType<typeof createArtilleryGame>;
 type Aim = Parameters<typeof fireArtilleryShot>[1];
 type Shot = ReturnType<typeof fireArtilleryShot>['shot'];
+type InterceptionVisual={drone:{x:number;y:number};missile?:{x:number;y:number};progress:number;phase:'incoming'|'falling'};
+type InterceptionPass={launch:Game;actor:number;round:number;elapsed:number;startSeconds:number;released:boolean;hit?:{x:number;y:number}};
 type Scenery = 'aurora' | 'sunset' | 'crystal' | 'synthwave' | 'forest' | 'coast' | 'alpine' | 'lunar' | 'gasgiant' | 'volcanic';
 const SCENES: {
     id: Scenery;
@@ -159,32 +161,43 @@ export default function CraterClashScreen() {
         revision: number;
         round: number;
     } | null>(null);
+    const [defenseRequest, setDefenseRequest] = useState<{tankId:number;revision:number;round:number}|null>(null);
     const [angle, setAngle] = useState(55);
     const [power, setPower] = useState(55);
     const [weapon, setWeapon] = useState<Aim['weapon']>('shell');
-    const payloadScroll = useRef<ScrollView | null>(null);
-    const payloadOffset = useRef(0);
-    const payloadBounds = useRef<Partial<Record<Aim['weapon'], {
-        x: number;
-        width: number;
-    }>>>({});
-    const [payloadMetrics, setPayloadMetrics] = useState({ width: 0, content: 0, x: 0 });
-    const [payloadWidth, setPayloadWidth] = useState(0);
     const [payloadPickerOpen, setPayloadPickerOpen] = useState(false);
-    // Two 156px choices, their 6px gap, and two 44px arrows with 4px gaps.
-    const compactPayloadPicker = (payloadWidth || (isLandscape ? 196 : width - 24)) < 414;
-
-    const scrollPayload = useCallback((x: number) => {
-        const target = Math.max(0, Math.min(x, Math.max(0, payloadMetrics.content - payloadMetrics.width)));
-        payloadOffset.current = target;
-        payloadScroll.current?.scrollTo({ x: target, animated: !reducedMotion });
-    }, [payloadMetrics.content, payloadMetrics.width, reducedMotion]);
     const [help, setHelp] = useState(false);
     const [settings, setSettings] = useState(false);
     const [message, setMessage] = useState('Drag on the battlefield to aim, or use the controls.');
     const [shot, setShot] = useState<Shot>();
+    const [shieldBreakNotice, setShieldBreakNotice] = useState<number[]>([]);
+    const previousShields = useRef<{ round: number; tanks: { id: number; name: string; shield: number }[] } | null>(null);
+    useEffect(() => {
+        const previous = previousShields.current;
+        if (game && previous?.round === game.round) {
+            const down = previous.tanks.filter(tank => tank.shield > 0 && game.tanks.find(next => next.id === tank.id)?.shield === 0).map(tank => tank.id);
+            if (down.length) setShieldBreakNotice(down);
+        }
+        previousShields.current = game ? { round: game.round, tanks: game.tanks.map(({ id, name, shield }) => ({ id, name, shield })) } : null;
+    }, [game]);
+    const [shieldFade, setShieldFade] = useState(0);
+    useEffect(() => {
+        if (!shieldBreakNotice.length) return;
+        const started = Date.now(); setShieldFade(0);
+        const timer = setInterval(() => {
+            const elapsed = (Date.now() - started) / 900;
+            setShieldFade(Math.min(1, elapsed));
+            if (elapsed >= 1) { clearInterval(timer); setShieldBreakNotice([]); }
+        }, 45);
+        return () => clearInterval(timer);
+    }, [shieldBreakNotice]);
     const [progress, setProgress] = useState(0);
     const [animating, setAnimating] = useState(false);
+    const interception=useRef<InterceptionPass|null>(null);
+    const queuedWreckage=useRef<{round:number;origin:{x:number;y:number}}|null>(null);
+    const [interceptionRunning,setInterceptionRunning]=useState(false);
+    const [interceptionBlocking,setInterceptionBlocking]=useState(false);
+    const [airDefenseIntercept,setAirDefenseIntercept]=useState<InterceptionVisual>();
     const [clockNow, setClockNow] = useState(Date.now);
     const [hellfireTarget, setHellfireTarget] = useState<{ x: number; y: number }>();
     const targetRef = useRef<{ x: number; y: number } | undefined>(undefined);
@@ -208,38 +221,51 @@ export default function CraterClashScreen() {
     const latest = useRef<Game | null>(null);
     latest.current = game;
     const compact = isLandscape;
-    const phonePortrait = !isLandscape && width < 600;
+
 
     const [arenaSize, setArenaSize] = useState({ width: 500, height: 280 });
     const railWidth = 196;
     const landscapeBoardWidth = Math.max(1, Math.min(arenaSize.width, arenaSize.height * 1000 / 560));
     const current = game?.tanks[game.current];
-    const active = !!game && game.phase === 'aim' && !!current?.human && !animating && !help && !settings && !shieldRequest && (!game.empWindow || empRemaining > 0);
-    useEffect(() => { setPayloadPickerOpen(false); }, [game?.current, game?.round, game?.phase, help, settings, compactPayloadPicker]);
+    const activePlayerColor = current ? (game?.teamMode ? TEAM_COLORS[current.team] : COLORS[current.id % COLORS.length]) : theme.colors.primary;
+    const activePlayerInk = "#092238"; // All tank colors are light pastels; dark ink preserves contrast.
+    const active = !!game && game.phase === 'aim' && !!current?.human && !animating && !help && !settings && !shieldRequest && !defenseRequest && !interceptionBlocking && (!interceptionRunning||interception.current?.actor===current?.id) && (!game.empWindow || empRemaining > 0);
+    useEffect(() => { setPayloadPickerOpen(false); }, [game?.current, game?.round, game?.phase, help, settings]);
     const aimEnabled=active&&weapon!=='airstrike'&&weapon!=='hellfire';
     const inputMode = useRef({ active, weapon });
     inputMode.current = { active, weapon };
     const canTarget=!!game&&active&&hasArtilleryWeapon(game,weapon);
 
-    const payloadLabel=(w:Aim['weapon'])=>game?.rules.practice?`${ARTILLERY_WEAPONS[w].name} ∞`:w==='airstrike'?(game?.airstrike.used?'Airstrike 0':game?.airstrike.unlocked?'Airstrike 1':'Airstrike · locked'):`${ARTILLERY_WEAPONS[w].name} ${w==='shell'?'∞':current?.ammo[w]??0}`;
+    const payloadLabel=(w:Aim['weapon'])=>current?.empTurns && (w==='airstrike'||w==='hellfire') ? `${ARTILLERY_WEAPONS[w].name} · EMP locked` : game?.rules.practice?`${ARTILLERY_WEAPONS[w].name} ∞`:w==='airstrike'?(game?.airstrike.used?'Airstrike 0':game?.airstrike.unlocked?'Airstrike 1':'Airstrike · locked'):`${ARTILLERY_WEAPONS[w].name} ${w==='shell'?'∞':current?.ammo[w]??0}`;
 
+    const payloadAmount = (w: Aim['weapon']) => current?.empTurns && (w === 'airstrike' || w === 'hellfire') ? 'EMP' : game?.rules.practice || w === 'shell' ? '∞' : w === 'airstrike' ? game?.airstrike.used ? '0' : game?.airstrike.unlocked ? '1' : 'LOCKED' : String(current?.ammo[w] ?? 0);
+    const ammoBadge = (w: Aim['weapon'], selected = false) => <View style={{ minWidth: 28, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 7, backgroundColor: payloadAmount(w) === 'EMP' ? '#69E6FF' : selected ? activePlayerInk : activePlayerColor }}><Copy style={{ fontSize: 13, lineHeight: 18, fontWeight: '900', color: payloadAmount(w) === 'EMP' ? '#092238' : selected ? activePlayerColor : activePlayerInk }}>{payloadAmount(w)}</Copy></View>;
     const [droneElapsed, setDroneElapsed] = useState(0);
     const [droneActive, setDroneActive] = useState(false);
-    const canFire=canTarget && !launchPending && (weapon !== 'hellfire' || !!hellfireTarget && !droneActive);
+    const canFire=canTarget && (!interceptionRunning || weapon === 'hellfire') && !launchPending && (weapon !== 'hellfire' || !droneActive);
     const [flyoverEnded, setFlyoverEnded] = useState(false);
     const droneTime = useRef(0);
     const dronePass = useRef(false);
+    const droneLaunchState = useRef<typeof game>(null);
     const startDronePass = useCallback((elapsed = 0) => {
-        if (dronePass.current) return;
+        if (dronePass.current||interception.current||queuedWreckage.current) return;
+        droneLaunchState.current = latest.current;
         droneTime.current = elapsed;
         dronePass.current = true;
         setDroneElapsed(elapsed);
         setDroneActive(true);
         setFlyoverEnded(false);
+        const state=latest.current;
+        if(state&&getArtilleryAirDefense(state)){
+            interception.current={launch:state,actor:state.tanks[state.current].id,round:state.round,elapsed:0,startSeconds:elapsed,released:false};
+            setInterceptionRunning(true);setInterceptionBlocking(false);
+            const position=getArtilleryDronePosition(state,elapsed);
+            setAirDefenseIntercept({drone:position,missile:{x:state.tanks[state.current].x<500?1040:-40,y:480},phase:'incoming',progress:0});
+        }
     }, []);
 
     useEffect(() => {
-        if (!game || help || settings || !droneActive) return;
+        if (!game || help || settings || !droneActive || interceptionRunning) return;
         let previous = Date.now();
         const timer = setInterval(() => {
             const now = Date.now();
@@ -256,8 +282,46 @@ export default function CraterClashScreen() {
             setDroneElapsed(droneTime.current);
         }, 50);
         return () => clearInterval(timer);
-    }, [!!game, help, settings, droneActive, cancelLaunch]);
-    const drone = game && droneActive ? getArtilleryDronePosition(game, droneElapsed) : undefined;
+    }, [!!game, help, settings, droneActive, interceptionRunning, cancelLaunch]);
+    useEffect(()=>{
+        if(!game||!interceptionRunning||help||settings)return;
+        let previous=Date.now();
+        const timer=setInterval(()=>{
+            const flight=interception.current;if(!flight)return;
+            const now=Date.now();flight.elapsed+=now-previous;previous=now;
+            const state=latest.current;
+            if(!state||state.round!==flight.round){interception.current=null;setInterceptionRunning(false);setInterceptionBlocking(false);setAirDefenseIntercept(undefined);return;}
+            if(flight.elapsed<ARTILLERY_AIR_DEFENSE_INTERCEPT_MS){
+                const elapsed=flight.startSeconds+flight.elapsed/1000;
+                droneTime.current=elapsed;setDroneElapsed(elapsed);
+                const position=getArtilleryDronePosition(flight.launch,elapsed);
+                const progress=flight.elapsed/ARTILLERY_AIR_DEFENSE_INTERCEPT_MS;
+                const fromX=flight.launch.tanks[flight.launch.current].x<500?1040:-40;
+                setAirDefenseIntercept({drone:position,missile:{x:fromX+(position.x-fromX)*progress,y:480+(position.y-480)*progress},phase:'incoming',progress});
+                return;
+            }
+            if(!flight.hit){
+                flight.hit=getArtilleryDronePosition(flight.launch,flight.startSeconds+ARTILLERY_AIR_DEFENSE_INTERCEPT_MS/1000);
+                dronePass.current=false;setDroneActive(false);cancelLaunch(true);setInterceptionBlocking(true);
+            }
+            const progress=Math.min(1,(flight.elapsed-ARTILLERY_AIR_DEFENSE_INTERCEPT_MS)/900);
+            const crashX=Math.max(15,Math.min(985,flight.hit.x+25));
+            const ground=terrainHeight(state.terrain,crashX)-7;
+            setAirDefenseIntercept({drone:{x:flight.hit.x+(crashX-flight.hit.x)*progress,y:flight.hit.y+(ground-flight.hit.y)*progress*progress},phase:'falling',progress});
+            if(progress<1)return;
+            const origin={x:crashX,y:ground};
+            interception.current=null;setInterceptionRunning(false);setAirDefenseIntercept(undefined);setFlyoverEnded(true);
+            if(locked.current){queuedWreckage.current={round:flight.round,origin};return;}
+            // A turn that already changed must never spend the next player's missile.
+            const consume=!flight.released&&state.phase==='aim'&&state.tanks[state.current].id===flight.actor&&state.turn===flight.launch.turn&&hasArtilleryWeapon(state,'hellfire')&&!!getArtilleryAirDefense(state);
+            const next=resolveArtilleryDroneInterception(state,origin,consume,state.revision);
+            latest.current=next;setGame(next);setInterceptionBlocking(false);
+            if(consume)setWeapon('shell');
+            setMessage(consume?'Enemy air defense intercepted the drone. Hellfire was lost.':'The intercepted drone crashed and left wreckage.');
+        },40);
+        return()=>clearInterval(timer);
+    },[!!game,interceptionRunning,help,settings,cancelLaunch]);
+    const drone = game && droneActive && !airDefenseIntercept ? getArtilleryDronePosition(droneLaunchState.current ?? game, droneElapsed) : undefined;
     const rememberAim = useCallback((patch: Partial<Pick<TankAimMemory, 'angle' | 'power'>>) => {
         const state = latest.current;
         if (!state || locked.current || state.phase !== 'aim')
@@ -273,7 +337,9 @@ export default function CraterClashScreen() {
     const setHumanAngle = (value: number) => rememberAim({ angle: value });
     const setHumanPower = (value: number) => rememberAim({ power: value });
     const cancel = useCallback(() => {
+        interception.current=null;queuedWreckage.current=null;setInterceptionRunning(false);setInterceptionBlocking(false);setAirDefenseIntercept(undefined);
         cancelLaunch(true);
+        setShieldBreakNotice([]); previousShields.current = null;
         dronePass.current = false;
         droneTime.current = 0;
         setDroneActive(false);
@@ -285,6 +351,7 @@ export default function CraterClashScreen() {
         aimRound.current = null;
         enteredTank.current = null;
         setShieldRequest(null);
+        setDefenseRequest(null);
         if (empVisualTimer.current !== null) {
             clearTimeout(empVisualTimer.current);
             empVisualTimer.current = null;
@@ -298,6 +365,7 @@ export default function CraterClashScreen() {
         setProgress(0);
     }, [cancelLaunch]);
     useEffect(() => () => {
+        interception.current=null;queuedWreckage.current=null;
         pendingLaunch.current = null;
         if (launchTimer.current !== null) clearInterval(launchTimer.current);
         if (empVisualTimer.current !== null)
@@ -307,10 +375,10 @@ export default function CraterClashScreen() {
     }, []);
     const fire = useCallback((aim: Aim) => {
         const state = latest.current;
-        if (!state || locked.current || state.phase !== 'aim')
+        if (!state || locked.current || state.phase !== 'aim'||(interception.current&&aim.weapon!=='hellfire')||interception.current?.released||interception.current?.hit||queuedWreckage.current)
             return;
         if (aim.weapon === 'hellfire') {
-            if (!state.tanks[state.current].human && !dronePass.current) startDronePass(Math.max(0, Math.min(ARTILLERY_DRONE_PASS_SECONDS - .1, ((aim.droneOrigin?.x ?? -40) + 40) / 1080 * ARTILLERY_DRONE_PASS_SECONDS)));
+            if (!state.tanks[state.current].human && !dronePass.current) startDronePass(Math.max(0, Math.min(ARTILLERY_DRONE_PASS_SECONDS - .1, (state.tanks[state.current].x < 500 ? (aim.droneOrigin?.x ?? -40) + 40 : 1040 - (aim.droneOrigin?.x ?? 1040)) / 1080 * ARTILLERY_DRONE_PASS_SECONDS)));
             if (!dronePass.current || droneTime.current >= ARTILLERY_DRONE_PASS_SECONDS) return;
             aim = { ...aim, droneOrigin: getArtilleryDronePosition(state, droneTime.current) };
         }
@@ -325,6 +393,7 @@ export default function CraterClashScreen() {
         try {
             const now = Date.now();
             const result = fireArtilleryShot(state, aim, state.revision, { now });
+            if(aim.weapon==='hellfire'&&interception.current&&interception.current.actor===state.tanks[state.current].id&&interception.current.round===state.round){interception.current.released=true;setInterceptionBlocking(true);}
             const playback = createShotPlayback(result.shot);
             feedbackRef.current.play('fire', aim.weapon);
             setMessage(result.shot.message);
@@ -340,10 +409,15 @@ export default function CraterClashScreen() {
             const finish = () => {
                 const now = Date.now();
                 setClockNow(now);
-                const resolved = result.shot.weapon === 'emp' && result.state.empWindow ? { ...result.state, empWindow: { ...result.state.empWindow, deadline: now + ARTILLERY_EMP_WINDOW_MS } } : result.state;
+                let resolved = result.shot.weapon === 'emp' && result.state.empWindow ? { ...result.state, empWindow: { ...result.state.empWindow, deadline: now + ARTILLERY_EMP_WINDOW_MS } } : result.state;
+                const wreck=queuedWreckage.current;
+                if(wreck&&wreck.round===resolved.round)resolved=resolveArtilleryDroneInterception(resolved,wreck.origin,false,resolved.revision);
+                queuedWreckage.current=null;setInterceptionBlocking(!!interception.current);
                 feedbackRef.current.play('impact', aim.weapon);
                 latest.current = resolved;
                 setGame(resolved);
+
+
                 if (reducedMotion && (aim.weapon === 'emp' || aim.weapon === 'bunker')) {
                     setShot(result.shot);
                     setProgress(1);
@@ -358,7 +432,7 @@ export default function CraterClashScreen() {
                 locked.current = false;
                 frame.current = null;
             };
-            if (reducedMotion) {
+            if (reducedMotion && aim.weapon !== 'grenade') {
                 finish();
                 return;
             }
@@ -380,7 +454,7 @@ export default function CraterClashScreen() {
             setMessage(error instanceof Error ? error.message : 'That shot is unavailable.');
         }
     }, [reducedMotion, startDronePass]);
-    useEffect(() => { cancelLaunch(true); }, [weapon, game?.revision, game?.current, game?.round, game?.phase, help, settings, cancelLaunch]);
+    useEffect(() => { cancelLaunch(true); }, [weapon, game?.revision, game?.current, game?.round, game?.phase, cancelLaunch]);
     useEffect(() => {
         if ((help || settings) && !animating && empVisualTimer.current !== null) {
             clearTimeout(empVisualTimer.current);
@@ -389,9 +463,10 @@ export default function CraterClashScreen() {
             setProgress(0);
         }
     }, [help, settings, animating]);
+    useEffect(()=>{if((help||settings)&&pendingLaunch.current?.phase!=='armed')cancelLaunch(true);},[help,settings,cancelLaunch]);
     const armHellfire = () => {
         const state = latest.current;
-        if (!state || !inputMode.current.active || inputMode.current.weapon !== 'hellfire' || !targetRef.current || dronePass.current || pendingLaunch.current || locked.current || state.phase !== 'aim' || !hasArtilleryWeapon(state, 'hellfire') || state.empWindow && Date.now() >= state.empWindow.deadline) return;
+        if (!state || !inputMode.current.active || inputMode.current.weapon !== 'hellfire' || dronePass.current || pendingLaunch.current || locked.current || state.phase !== 'aim' || !hasArtilleryWeapon(state, 'hellfire') || state.empWindow && Date.now() >= state.empWindow.deadline) return;
 
         const pending = { deadline: Date.now() + 3000, revision: state.revision, round: state.round, actor: state.tanks[state.current].id, phase: 'arming' as 'arming' | 'armed' };
         pendingLaunch.current = pending;
@@ -419,13 +494,13 @@ export default function CraterClashScreen() {
     };
     const releaseHellfire = () => {
         const state = latest.current, pending = pendingLaunch.current, target = targetRef.current;
-        if (!state || !pending || pending.phase !== 'armed' || !target || !inputMode.current.active || inputMode.current.weapon !== 'hellfire' || locked.current || !dronePass.current || droneTime.current < ARTILLERY_DRONE_PASS_SECONDS * .05 || droneTime.current >= ARTILLERY_DRONE_PASS_SECONDS * .96 || state.revision !== pending.revision || state.round !== pending.round || state.tanks[state.current].id !== pending.actor || state.empWindow && Date.now() >= state.empWindow.deadline) return;
+        if (!state || !pending || pending.phase !== 'armed' || !target || !inputMode.current.active || inputMode.current.weapon !== 'hellfire' || locked.current || !dronePass.current || droneTime.current >= ARTILLERY_DRONE_PASS_SECONDS || state.revision !== pending.revision || state.round !== pending.round || state.tanks[state.current].id !== pending.actor || state.empWindow && Date.now() >= state.empWindow.deadline) return;
         const mark = { ...target }, origin = getArtilleryDronePosition(state, droneTime.current);
         cancelLaunch(true);
         fire({ angle, power, weapon: 'hellfire', target: mark, droneOrigin: origin });
     };
     useEffect(() => {
-        if (!game || game.phase !== 'aim' || game.tanks[game.current].human || animating || help || settings || shieldRequest)
+        if (!game || game.phase !== 'aim' || game.tanks[game.current].human || animating || help || settings || shieldRequest || defenseRequest || interceptionRunning || interceptionBlocking)
             return;
         const revision = game.revision;
         const timer = setTimeout(() => {
@@ -453,7 +528,7 @@ export default function CraterClashScreen() {
             }
         }, reducedMotion ? 150 : 700);
         return () => clearTimeout(timer);
-    }, [game, animating, help, settings, shieldRequest, difficulty, fire, reducedMotion]);
+    }, [game, animating, help, settings, shieldRequest, defenseRequest, interceptionRunning, interceptionBlocking, difficulty, fire, reducedMotion]);
     useEffect(() => {
         if (!game || game.phase !== 'aim')
             return;
@@ -473,6 +548,9 @@ export default function CraterClashScreen() {
         setAngle(next.angle);
         setPower(next.power);
     }, [game?.round, game?.current, game?.phase]);
+    useEffect(() => {
+        if (defenseRequest && (!game || game.phase !== 'aim' || game.revision !== defenseRequest.revision || game.round !== defenseRequest.round || game.tanks[game.current].id !== defenseRequest.tankId || help || settings || animating || interceptionRunning || interceptionBlocking)) setDefenseRequest(null);
+    }, [defenseRequest, game, help, settings, animating, interceptionRunning, interceptionBlocking]);
     useEffect(() => {
         if (!shieldRequest)
             return;
@@ -512,7 +590,7 @@ export default function CraterClashScreen() {
             turnClock.current = { key, remaining: game.rules.turnSeconds * 1000, last: null };
         const clock = turnClock.current;
         setTurnRemaining(Math.ceil(clock.remaining / 1000));
-        if (!game.rules.turnSeconds || help || settings || shieldRequest || animating || launchCountdown !== undefined || game.empWindow)
+        if (!game.rules.turnSeconds || help || settings || shieldRequest || defenseRequest || animating || interceptionRunning || interceptionBlocking || launchCountdown !== undefined || game.empWindow)
             return;
         clock.last = Date.now();
         const tick = () => {
@@ -528,7 +606,7 @@ export default function CraterClashScreen() {
             latest.current = next;
             setGame(next);
             setWeapon('shell');
-            setMessage(`${state.tanks[state.current].name} ran out of time. Turn passed.`);
+            setMessage(next.lastTurnMessage ?? `${state.tanks[state.current].name} ran out of time. Turn passed.`);
         };
         const timer = setInterval(tick, 100);
         return () => {
@@ -538,7 +616,7 @@ export default function CraterClashScreen() {
                 clock.last = null;
             }
         };
-    }, [!!game, game?.round, game?.current, game?.turn, game?.phase, game?.rules.turnSeconds, help, settings, shieldRequest, animating, launchCountdown !== undefined, !!game?.empWindow]);
+    }, [!!game, game?.round, game?.current, game?.turn, game?.phase, game?.rules.turnSeconds, help, settings, shieldRequest, defenseRequest, animating, interceptionRunning, interceptionBlocking, launchCountdown !== undefined, !!game?.empWindow]);
     useEffect(() => {
         if (game?.phase === 'aim' && !animating)
             feedbackRef.current.play('turn');
@@ -633,39 +711,44 @@ export default function CraterClashScreen() {
             setMessage(error instanceof Error ? error.message : 'Movement unavailable.');
         }
     };
-    useEffect(() => {
-        // Reposition for selection/turn/layout changes, never on ordinary swipes.
-        const frame = requestAnimationFrame(() => {
-            const bounds = payloadBounds.current[weapon];
-            if (!bounds || !payloadMetrics.width)
-                return;
-            if (bounds.x < payloadOffset.current)
-                scrollPayload(bounds.x);
-            else if (bounds.x + bounds.width > payloadOffset.current + payloadMetrics.width)
-                scrollPayload(bounds.x + bounds.width - payloadMetrics.width);
-        });
-        return () => cancelAnimationFrame(frame);
-    }, [weapon, game?.current, help, settings, phonePortrait, compact, payloadMetrics.width, payloadMetrics.content, scrollPayload]);
     const selectPayload = (next: Aim['weapon']) => {
-        if (!active || !game || !hasArtilleryWeapon(game, next)) return;
+        if (!active || interception.current || !game || !hasArtilleryWeapon(game, next)) return;
         cancelLaunch(true);
         setWeapon(next === 'hellfire' && weapon === 'hellfire' ? 'shell' : next);
         setPayloadPickerOpen(false);
     };
-    const payloadStrip = <View onLayout={event => setPayloadWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', alignItems: 'center', gap: 4, height: 48 }}>
-        {compactPayloadPicker ? <Pressable accessibilityRole="button" accessibilityLabel={'Choose payload: ' + payloadLabel(weapon)} accessibilityHint="Opens payload options in a grid" accessibilityState={{ expanded: payloadPickerOpen, disabled: !active }} disabled={!active} onPress={() => setPayloadPickerOpen(true)} style={{ flex: 1, height: 44, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, borderColor: theme.colors.primary, backgroundColor: theme.colors.surfaceRaised, flexDirection: 'row', alignItems: 'center', gap: 8, opacity: active ? 1 : .5 }}><PayloadIcon weapon={weapon} color={theme.colors.primary}/><Copy numberOfLines={1} style={{ flex: 1, fontSize: 13, fontWeight: '700' }}>{payloadLabel(weapon)}</Copy><Copy accessible={false} style={{ fontSize: 22 }}>▦</Copy></Pressable> : ([-1, 1] as const).map((direction, index) => <React.Fragment key={direction}>{index === 1 ? <ScrollView ref={payloadScroll} horizontal accessibilityLabel="Payload choices" showsHorizontalScrollIndicator scrollEventThrottle={16} onLayout={event => { const width = event.nativeEvent.layout.width; setPayloadMetrics(old => old.width === width ? old : { ...old, width }); }} onContentSizeChange={content => setPayloadMetrics(old => old.content === content ? old : { ...old, content })} onScroll={event => { const x = event.nativeEvent.contentOffset.x; payloadOffset.current = x; setPayloadMetrics(old => Math.abs(old.x - x) < .5 ? old : { ...old, x }); }} style={{ flex: 1, minWidth: 0, height: 48, flexGrow: 1, flexShrink: 1 }} contentContainerStyle={{ gap: 6, alignItems: 'center', paddingBottom: 4 }}>{ARTILLERY_WEAPON_ORDER.map(w => {
-                    const selected = weapon === w;
-                    const unavailable = !active || !game || !hasArtilleryWeapon(game,w);
-                    const color = selected ? theme.colors.onPrimary : theme.colors.text;
-                    const label = payloadLabel(w);
-                    return <Pressable key={w} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, disabled: unavailable }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected } : {})} disabled={unavailable} onPress={() => selectPayload(w)} onLayout={event => { const { x, width } = event.nativeEvent.layout; payloadBounds.current[w] = { x, width }; }} style={({ pressed }) => ({ width: 156, minHeight: 44, paddingHorizontal: 6, borderWidth: 1, borderRadius: 8, borderColor: selected ? theme.colors.primary : theme.colors.border, backgroundColor: selected ? theme.colors.primary : theme.colors.surfaceRaised, flexDirection: 'row', alignItems: 'center', gap: 5, opacity: unavailable ? .5 : pressed ? .75 : 1 })}><View style={{ transform: [{ scale: .75 }], width: 20, alignItems: 'center' }}><PayloadIcon weapon={w} color={color}/></View><Copy numberOfLines={2} style={{ flexShrink: 1, fontSize: 13, lineHeight: 18, fontWeight: '700', color }}>{label}</Copy></Pressable>;
-                })}</ScrollView> : null}<Pressable accessibilityRole="button" accessibilityLabel={direction < 0 ? 'Previous payloads' : 'Next payloads'} accessibilityHint="Scroll the payload choices" disabled={direction < 0 ? payloadMetrics.x <= 1 : payloadMetrics.x + payloadMetrics.width >= payloadMetrics.content - 1} accessibilityState={{ disabled: direction < 0 ? payloadMetrics.x <= 1 : payloadMetrics.x + payloadMetrics.width >= payloadMetrics.content - 1 }} onPress={() => scrollPayload(payloadOffset.current + direction * Math.max(120, payloadMetrics.width * .85))} style={({ pressed }) => ({ width: 44, height: 44, flexShrink: 0, borderRadius: 10, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceRaised, alignItems: 'center', justifyContent: 'center', opacity: (direction < 0 ? payloadMetrics.x <= 1 : payloadMetrics.x + payloadMetrics.width >= payloadMetrics.content - 1) ? .4 : pressed ? .7 : 1 })}><Copy style={{ fontSize: 24, lineHeight: 28 }}>{direction < 0 ? '‹' : '›'}</Copy></Pressable></React.Fragment>)}
-    </View>;
-    const movementControls = game && game.phase === 'aim' ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+    const payloadButton = <Pressable accessibilityRole="button" accessibilityLabel={'Choose payload: ' + payloadLabel(weapon)} accessibilityHint="Opens payload options in a grid" accessibilityState={{ expanded: payloadPickerOpen, disabled: !active || interceptionRunning }} disabled={!active || interceptionRunning} onPress={() => setPayloadPickerOpen(true)} style={{ width: 44, height: 44, flexShrink: 0, borderRadius: 10, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: activePlayerColor, alignItems: 'center', justifyContent: 'center', opacity: active ? 1 : .5 }}>
+        <View style={{ transform: [{ scale: .85 }], marginBottom: 5 }}><PayloadIcon weapon={weapon} color={activePlayerInk}/></View>
+        <View style={{ position: 'absolute', right: 2, bottom: 2, minWidth: 17, paddingHorizontal: 2, borderRadius: 4, backgroundColor: activePlayerInk }}><Copy style={{ fontSize: 10, lineHeight: 13, fontWeight: '900', textAlign: 'center', color: activePlayerColor }}>{payloadAmount(weapon)}</Copy></View>
+    </Pressable>;
+    const openDefenses = () => {
+        const state = latest.current;
+        if (!state || !active || pendingLaunch.current || locked.current || interception.current || queuedWreckage.current) return;
+        setDefenseRequest({tankId:state.tanks[state.current].id,revision:state.revision,round:state.round});
+    };
+    const chooseDefense = (kind:'shield'|'air'|'crab') => {
+        const state = latest.current, request = defenseRequest;
+        if (!state || !request || locked.current || pendingLaunch.current || interception.current || queuedWreckage.current || state.phase !== 'aim' || state.revision !== request.revision || state.round !== request.round || state.tanks[state.current].id !== request.tankId) {setDefenseRequest(null);return;}
+        const owner=state.tanks[state.current];
+        if (!owner.human) return;
+        if (kind==='shield') {
+            if (owner.shield>0 || owner.shieldCharges<=0) return;
+            setDefenseRequest(null);setShieldRequest(request);return;
+        }
+        if (kind==='air' ? owner.airDefenseTurns>0 || (!state.rules.practice&&owner.airDefenseCharges<=0) : owner.crabWalkArmed || owner.crabWalkCharges<=0) return;
+        try {
+            const next=kind==='air'?activateArtilleryAirDefense(state,state.revision):activateArtilleryCrabWalk(state,state.revision);
+            latest.current=next;setGame(next);setDefenseRequest(null);
+            // Defensive preparation is private to the current human player.
+        } catch(error) { setDefenseRequest(null);setMessage(error instanceof Error?error.message:'Defense unavailable.'); }
+    };
+    const defensesDisabled=!active||launchPending||interceptionRunning||interceptionBlocking;
+    const defenseButton = <Pressable accessibilityRole="button" accessibilityLabel="Defenses" accessibilityHint="Choose Shield, Air defense, or Crab walk" accessibilityState={{disabled:defensesDisabled,expanded:!!defenseRequest}} disabled={defensesDisabled} onPress={openDefenses} style={{width:44,height:44,flexShrink:0,alignItems:'center',justifyContent:'center',borderWidth:1,borderRadius:10,borderColor:activePlayerColor,backgroundColor:activePlayerColor,opacity:defensesDisabled?.45:1}}><View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:22,height:26,borderWidth:3,borderColor:activePlayerInk,borderTopLeftRadius:3,borderTopRightRadius:3,borderBottomLeftRadius:12,borderBottomRightRadius:12}}/></Pressable>;
+    const movementControls = game && game.phase === 'aim' ? <View style={{ flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 4 }}>
         {([-1, 1] as const).map(direction => <Pressable key={direction} accessibilityRole="button" accessibilityLabel={`Move ${direction < 0 ? 'left' : 'right'} 20 units`} disabled={!active || launchPending || !current?.fuel || game.movementUsed >= 40} onPress={() => move(direction)} style={{ width: 44, height: 44, borderWidth: 1, borderRadius: 10, borderColor: theme.colors.border, justifyContent: 'center', alignItems: 'center', opacity: !active || launchPending || !current?.fuel || game.movementUsed >= 40 ? .45 : 1 }}><Copy style={{ fontSize: 24 }}>{direction < 0 ? '←' : '→'}</Copy></Pressable>)}
-        <Pressable accessibilityRole="button" accessibilityLabel="Shield" accessibilityHint={current?.shield ? 'Shield active' : `${current?.shieldCharges ?? 0} charges remaining`} accessibilityState={{ disabled: !active || launchPending || !current?.shieldCharges || !!current?.shield }} disabled={!active || launchPending || !current?.shieldCharges || !!current?.shield} onPress={requestShield} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: 10, borderColor: theme.colors.border, opacity: !active || launchPending || !current?.shieldCharges || !!current?.shield ? .45 : 1 }}><View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 22, height: 26, borderWidth: 3, borderColor: theme.colors.primary, borderTopLeftRadius: 3, borderTopRightRadius: 3, borderBottomLeftRadius: 12, borderBottomRightRadius: 12 }}/></Pressable>
+
     </View> : null;
-    const preferences = <View style={styles.setupGrid}><SetupCell><Copy style={styles.label}>Aim guide</Copy><Pressable accessibilityRole="checkbox" accessibilityLabel="Practice aim guide" accessibilityState={{ checked: practice }} {...(Platform.OS === 'web' ? { 'aria-checked': practice } : {})} onPress={() => setPractice(v => !v)} style={{ minHeight: 44, justifyContent: 'center' }}><Copy>{practice ? '☑' : '☐'} Practice aim guide</Copy></Pressable><Copy>Longer launch guide, without exact impacts. Excludes Hellfire and Airstrike.</Copy></SetupCell><SetupCell><Copy style={styles.label}>Feedback</Copy><View style={styles.wrap}><Choice label={`Sound ${soundEnabled ? 'on' : 'off'}`} selected={soundEnabled} disabled={!feedback.soundAvailable} onPress={() => { feedbackRef.current.unlock(); setSoundEnabled(v => !v); }}/><Choice label={`Haptics ${hapticsEnabled ? 'on' : 'off'}`} selected={hapticsEnabled} disabled={!feedback.hapticsAvailable} onPress={() => { feedbackRef.current.unlock(); setHapticsEnabled(v => !v); }}/></View>{!feedback.soundAvailable ? <Copy>Sound: unavailable on this device.</Copy> : null}{!feedback.hapticsAvailable ? <Copy>Haptics: unavailable on this device.</Copy> : null}{feedback.soundAvailable ? <><Copy style={styles.label}>Sound volume</Copy><View style={styles.wrap}>{([{ label: 'Low', value: .25 }, { label: 'Medium', value: .5 }, { label: 'High', value: .8 }] as const).map(option => <Choice key={option.label} label={option.label} selected={volume === option.value} onPress={() => { feedbackRef.current.unlock(); setVolume(option.value); }}/>)}</View></> : null}</SetupCell></View>;
+    const preferences = <View style={styles.setupGrid}><SetupCell><Copy style={styles.label}>Aim guide</Copy><Pressable accessibilityRole="checkbox" accessibilityLabel="Practice aim guide" accessibilityState={{ checked: practice }} {...(Platform.OS === 'web' ? { 'aria-checked': practice } : {})} onPress={() => setPractice(v => !v)} style={{ minHeight: 44, justifyContent: 'center' }}><Copy>{practice ? '☑' : '☐'} Practice aim guide</Copy></Pressable><Copy>Longer launch guide, without exact impacts. Excludes Hellfire and Airstrike.</Copy></SetupCell><SetupCell><Copy style={styles.label}>Feedback</Copy><View style={styles.wrap}><Choice label={`Sound ${soundEnabled ? 'on' : 'off'}`} selected={soundEnabled} disabled={!feedback.soundAvailable} onPress={() => { feedbackRef.current.unlock(); setSoundEnabled(v => !v); }}/><Choice label={`Haptics ${hapticsEnabled ? 'on' : 'off'}`} selected={hapticsEnabled} disabled={!feedback.hapticsAvailable} onPress={() => { feedbackRef.current.unlock(); setHapticsEnabled(v => !v); }}/></View>{feedback.soundAvailable ? <Button title="Test sound" disabled={!soundEnabled} onPress={() => { feedbackRef.current.unlock(); feedbackRef.current.play('win'); }} variant="secondary" size="sm"/> : null}{!feedback.soundAvailable ? <Copy>Sound: unavailable on this device.</Copy> : null}{!feedback.hapticsAvailable ? <Copy>Haptics: unavailable on this device.</Copy> : null}{feedback.soundAvailable ? <><Copy style={styles.label}>Sound volume</Copy><View style={styles.wrap}>{([{ label: 'Low', value: .25 }, { label: 'Medium', value: .5 }, { label: 'High', value: .8 }] as const).map(option => <Choice key={option.label} label={option.label} selected={volume === option.value} onPress={() => { feedbackRef.current.unlock(); setVolume(option.value); }}/>)}</View></> : null}</SetupCell></View>;
     const matchRules = <View style={styles.setupGrid}><SetupCell><Pressable accessibilityRole="checkbox" accessibilityLabel="Practice mode (unlimited payloads)" accessibilityState={{ checked: practiceMode }} {...(Platform.OS === 'web' ? { 'aria-checked': practiceMode } : {})} onPress={() => setPracticeMode(value => !value)} style={{ minHeight: 44, justifyContent: 'center' }}><Copy>{practiceMode ? '☑' : '☐'} Practice mode (unlimited payloads)</Copy></Pressable><Copy>Unlimited payloads, including Airstrike. Health and turns still apply.</Copy></SetupCell><SetupCell><Copy style={styles.label}>Match length · best of</Copy><View style={styles.wrap}>{([0, 3, 5, 7] as const).map(n => <Choice key={n} label={n === 0 ? 'Unlimited rounds' : `Best of ${n}`} selected={bestOf === n} onPress={() => setBestOf(n)}/>)}</View><Copy>{bestOf ? `First to ${Math.floor(bestOf / 2) + 1} round wins takes the match. Draws do not count.` : 'Keep playing rounds for as long as you like.'}</Copy></SetupCell><SetupCell><Copy style={styles.label}>Turn timer</Copy><View style={styles.wrap}>{([0, 15, 30, 60] as const).map(n => <Choice key={n} label={n === 0 ? 'Off' : `${n} seconds`} selected={turnSeconds === n} onPress={() => setTurnSeconds(n)}/>)}</View><Copy>Pauses in menus, while arming Hellfire, and during flight.</Copy></SetupCell></View>;
     const matchWinnerName = game?.matchWinner == null ? 'Draw' : game.teamMode ? TEAM_NAMES[game.matchWinner] : game.tanks.find(t => t.id === game.matchWinner)?.name ?? 'Winner';
     const finalScore = game ? (game.teamMode ? TEAM_NAMES.map((name, team) => `${name} ${Math.max(0, ...game.tanks.filter(t => t.team === team).map(t => t.wins))}`).join(' · ') : game.tanks.map(t => `${t.name} ${t.wins}`).join(' · ')) : '';
@@ -691,7 +774,7 @@ export default function CraterClashScreen() {
             {!game.matchOver ? <View style={{ flex: 1 }}>
             <Button title="Next round" onPress={() => { cancel(); const next = nextArtilleryRound(game); latest.current = next; setGame(next); setMessage('A fresh landscape. A new chance.'); }}/>
             </View> : null}
-            <Button title="New match" onPress={setup} variant="secondary"/>
+            <View style={{ flex: 1 }}><Button title="New match" onPress={setup}/></View>
             </> : <>
             <View style={{ flex: 1 }}>
             <FireButton onPress={() => { feedbackRef.current.unlock(); if (weapon === 'hellfire') armHellfire(); else fire({ angle, power, weapon }); }} disabled={!canFire} reducedMotion={reducedMotion}/>
@@ -699,11 +782,12 @@ export default function CraterClashScreen() {
 
             </>}</View> : undefined;
     const battleHud = game ? <View style={{ flexShrink: 0 }}><View style={{ flexDirection: 'row', alignItems: 'center', height: 28, gap: 6 }}>
-        <Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' }}>{game.phase === 'over' ? (game.matchOver ? `${matchWinnerName} wins` : 'Round complete') : `${current?.name} · ${animating ? 'in flight' : game.empWindow ? 'extra shot' : game.rules.turnSeconds ? `${turnRemaining}s` : `HP ${current?.hp}`}`}</Copy>
+        <Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' }}>{game.phase === 'over' ? (game.matchOver ? `${matchWinnerName} wins` : 'Round complete') : `${current?.name} · ${interceptionBlocking?'drone intercepted':animating ? 'in flight' : game.empWindow ? 'extra shot' : game.rules.turnSeconds ? `${turnRemaining}s` : `HP ${current?.hp}`}`}</Copy>
         <Copy style={{ fontSize: 12, lineHeight: 18 }}>{game.rules.practice ? 'Practice · ' : ''}R{game.round} · {game.wind < 0 ? '←' : '→'} {Math.abs(game.wind).toFixed(0)}</Copy>
-    </View><Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ height: 18, fontSize: 12, lineHeight: 18, fontWeight: '700', color: theme.colors.primary }}>{game.empWindow && !animating ? `EMP ${empRemaining.toFixed(1)}s${launchCountdown !== undefined ? ` · Hellfire in ${launchCountdown}` : hellfireArmed ? ' · Drone armed' : ''}` : weapon === 'hellfire' ? launchCountdown !== undefined ? `Hellfire in ${launchCountdown}` : hellfireArmed ? 'Tap target to release missile' : flyoverEnded ? 'Flyover ended · FIRE for another pass' : hellfireTarget ? 'Target marked · press FIRE' : 'Mark a target · FIRE starts flyover' : game.airstrike.unlocked && !game.airstrike.used ? 'Airstrike ready' : ' '}</Copy></View> : null;
+    </View><Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ height: 24, fontSize: 12, lineHeight: 22, paddingHorizontal: 5, borderRadius: 5, backgroundColor: current?.empTurns ? '#69E6FF' : 'transparent', fontWeight: '900', color: current?.empTurns ? '#092238' : theme.colors.primary }}>{current?.empTurns ? `EMP · ${current.empTurns} TURN${current.empTurns === 1 ? '' : 'S'} — air weapons locked` : game.empWindow && !animating ? `EMP ${empRemaining.toFixed(1)}s${launchCountdown !== undefined ? ` · Hellfire in ${launchCountdown}` : hellfireArmed ? ' · Drone armed' : ''}` : weapon === 'hellfire' ? launchCountdown !== undefined ? `Hellfire in ${launchCountdown}` : hellfireArmed ? 'Tap target to release missile' : flyoverEnded ? 'Flyover ended · FIRE for another pass' : 'Press FIRE to start the flyover' : game.airstrike.unlocked && !game.airstrike.used ? 'Airstrike ready' : ' '}</Copy></View> : null;
     const targetRevision = game?.revision;
     const markHellfire = (target: { x: number; y: number }) => {
+        if (pendingLaunch.current?.phase !== 'armed') return;
         const state = latest.current;
         if (!state || !active || !inputMode.current.active || inputMode.current.weapon !== 'hellfire' || weapon !== 'hellfire' || locked.current || state.revision !== targetRevision || state.phase !== 'aim' || !state.tanks[state.current].human || state.empWindow && Date.now() >= state.empWindow.deadline || !hasArtilleryWeapon(state, 'hellfire')) return;
         targetRef.current = { ...target };
@@ -711,34 +795,53 @@ export default function CraterClashScreen() {
         if (pendingLaunch.current?.phase === 'armed') releaseHellfire();
     };
     const battlefield = game ? <View style={{ width: landscapeBoardWidth, height: landscapeBoardWidth * 560 / 1000, alignSelf: 'center' }}>
-        <ArtilleryBoard state={game} empStatus={game.empWindow && empRemaining > 0 ? { disabledIds: game.empWindow.disabledIds, remainingSeconds: empRemaining } : undefined} onTankDoubleTap={requestShield} selectedWeapon={weapon} extendedGuide={practice} drone={drone} target={hellfireTarget} countdown={launchCountdown} onTarget={markHellfire} angle={angle} power={power} shot={shot} progress={progress} styleMode={styleMode} scenery={scenery} onAim={(a, p) => {
+        <ArtilleryBoard droneDirection={(droneLaunchState.current?.tanks[droneLaunchState.current.current].x ?? 0) < 500 ? 1 : -1} shieldFailure={{ ids: shieldBreakNotice, progress: shieldFade }} viewControlsOffset={{ top: 8 - (arenaSize.height - landscapeBoardWidth * 560 / 1000) / 2, left: 8 - (arenaSize.width - landscapeBoardWidth) / 2 }} state={game} empStatus={game.tanks.some(t => t.empTurns > 0 && t.hp > 0) ? { disabledIds: game.tanks.filter(t => t.empTurns > 0 && t.hp > 0).map(t => t.id), remainingTurns: Math.max(...game.tanks.map(t => t.empTurns)) } : undefined} onTankDoubleTap={requestShield} selectedWeapon={weapon} targeting={hellfireArmed && droneActive && !interceptionBlocking} extendedGuide={practice} drone={drone} airDefenseIntercept={airDefenseIntercept} target={hellfireTarget} countdown={launchCountdown} onTarget={markHellfire} angle={angle} power={power} shot={shot} progress={progress} styleMode={styleMode} scenery={scenery} onAim={(a, p) => {
             if (aimEnabled) {
                 rememberAim({ angle: Math.round(a), power: Math.round(p) });
             }
         }} disabled={!active} reducedMotion={reducedMotion} backdropUrl={sceneryUrl(scenery, styleMode)}/><View pointerEvents="none" style={{ position: 'absolute', right: 0, top: 0 }}><Windsock wind={game.wind} maxWind={game.scene.wind} reducedMotion={reducedMotion} compact={compact}/></View>{game.phase === 'over' ? <View style={styles.result}>
             <Copy style={{ color: '#FFFFFF', fontSize: 16, lineHeight: 21, fontWeight: '800' }}>{game.matchOver ? `${matchWinnerName} wins the match!` : game.teamMode ? (game.winningTeam === null ? 'A cosmic draw!' : `${TEAM_NAMES[game.winningTeam]} wins!`) : (game.winner === null ? 'A cosmic draw!' : `${game.tanks[game.winner]?.name ?? 'Tank'} wins!`)}</Copy>
-            <Copy style={{ color: '#D8E6F0' }}>{game.matchOver ? `Final score · ${finalScore}` : 'Another landscape awaits.'}</Copy>
+            {game.roundEndReason ? <Copy style={{ color: '#FFE3A2', fontSize: 13, lineHeight: 18, textAlign: 'center', fontWeight: '700' }}>{game.roundEndReason}</Copy> : null}<Copy style={{ color: '#D8E6F0' }}>{game.matchOver ? `Final score · ${finalScore}` : 'Another landscape awaits.'}</Copy>
             </View> : null}</View> : null;
     const tankStatus = game ? <View style={styles.wrap}>{game.tanks.map((tank, i) => <View key={tank.id} style={[styles.tankCard, { flex: 1, minWidth: compact ? 105 : width < 450 ? 135 : 150, borderColor: game.current === i ? (game.teamMode ? TEAM_COLORS[tank.team] : COLORS[i]) : theme.colors.border, backgroundColor: theme.colors.surfaceRaised, opacity: tank.hp <= 0 ? .55 : 1 }]}>
             <Copy numberOfLines={1} style={{ fontWeight: '700' }}>{tank.name} {tank.hp <= 0 ? '· out' : ''}</Copy>{game.teamMode ? <Copy style={{ fontSize: 14, fontWeight: '700' }}>{TEAM_NAMES[tank.team]}</Copy> : null}<View accessibilityLabel={`${tank.name}: ${tank.hp} health`} style={{ height: 5, backgroundColor: theme.colors.border, borderRadius: 3, overflow: 'hidden' }}>
             <View style={{ height: 5, width: `${Math.max(0, Math.min(100, tank.hp / ARTILLERY_START_HEALTH * 100))}%`, backgroundColor: game.teamMode ? TEAM_COLORS[tank.team] : COLORS[i] }}/>
             </View>
-            {game.empWindow?.disabledIds.includes(tank.id) ? <Copy style={{ fontSize: 14, fontWeight: '800', color: theme.colors.error }}>Disabled {empRemaining.toFixed(1)}s</Copy> : null}<Copy style={{ fontSize: 14 }}>{tank.hp}/{ARTILLERY_START_HEALTH} HP · {Math.round(tank.fuel)} fuel{tank.shield ? ' · shield' : ''} · {tank.wins} wins</Copy>
+            {tank.empTurns > 0 ? <Copy style={{ fontSize: 14, fontWeight: '900', color: '#092238', backgroundColor: '#69E6FF', padding: 5, borderRadius: 5 }}>EMP · {tank.empTurns} TURN LEFT</Copy> : null}<Copy style={{ fontSize: 14 }}>{tank.hp}/{ARTILLERY_START_HEALTH} HP · {Math.round(tank.fuel)} fuel{tank.shield ? ` · shield ${tank.shield}/50 · ${tank.shieldTurns} turns` : ''} · {tank.wins} wins</Copy>
             </View>)}</View> : null;
     const shotMessage = game ? <Copy accessibilityLiveRegion="polite" style={{ fontSize: 14 }}>{animating ? 'Shot in flight…' : !current?.human && game.phase === 'aim' ? `${current?.name} is aiming…` : message}</Copy> : null;
+    // A sibling of the board: adjusting controls never reaches canvas pan/aim gestures.
+    const aimOverlay = game && game.phase === 'aim' && aimExpanded && weapon !== 'hellfire' && weapon !== 'airstrike' ? <View testID="aim-overlay" style={{ position: 'absolute', bottom: 8, right: 8, left: compact ? undefined : 8, width: compact ? 208 : undefined, maxWidth: compact ? undefined : 420, alignSelf: 'center', padding: 8, borderRadius: 12, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: theme.colors.surfaceRaised, zIndex: 10, flexDirection: compact ? 'row' : 'column', gap: 4 }}>
+        {compact ? <><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Angle" value={angle} min={5} max={175} unit="°" onChange={setHumanAngle} disabled={!aimEnabled} onInteractionChange={setControlDragging}/><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Power" value={power} min={10} max={100} unit="%" onChange={setHumanPower} disabled={!aimEnabled} onInteractionChange={setControlDragging}/></> : <><Dial dense onInteractionChange={setControlDragging} label="Angle" value={angle} min={5} max={175} onChange={setHumanAngle} disabled={!aimEnabled}/><Dial dense onInteractionChange={setControlDragging} label="Power" value={power} min={10} max={100} onChange={setHumanPower} disabled={!aimEnabled}/></>}
+    </View> : null;
     const battleControls = game && game.phase !== 'over' ? <View style={{ gap: 4, flexShrink: 0 }}>
-        {aimExpanded ? compact ? <View style={{ position: 'absolute', right: railWidth + 8, bottom: 0, width: 208, padding: 6, borderRadius: 12, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceRaised, zIndex: 10, flexDirection: 'row', gap: 8 }}><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Angle" value={angle} min={5} max={175} unit="°" onChange={setHumanAngle} disabled={!aimEnabled} onInteractionChange={setControlDragging}/><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Power" value={power} min={10} max={100} unit="%" onChange={setHumanPower} disabled={!aimEnabled} onInteractionChange={setControlDragging}/></View> : <View>
-        <Dial dense onInteractionChange={setControlDragging} label="Angle" value={angle} min={5} max={175} onChange={setHumanAngle} disabled={!aimEnabled}/>
-        <Dial dense onInteractionChange={setControlDragging} label="Power" value={power} min={10} max={100} onChange={setHumanPower} disabled={!aimEnabled}/>
-        </View> : null}
-        {payloadStrip}
-        <View><Copy numberOfLines={1} style={{ height: 18, fontSize: 12, lineHeight: 18 }}>{weapon !== 'hellfire' && weapon !== 'airstrike' ? `${Math.round(angle)}° · ${Math.round(power)}% · ` : ''}Fuel {Math.round(current?.fuel ?? 0)} · Move {Math.max(0, 40 - game.movementUsed)} left</Copy><View style={{ flexDirection: 'row', flexWrap: compact ? 'wrap' : 'nowrap', gap: 4, alignItems: 'center' }}><Pressable accessibilityRole="button" accessibilityLabel={aimExpanded ? 'Hide aim controls' : 'Show aim controls'} accessibilityState={{ expanded: aimExpanded, disabled: weapon === 'hellfire' || weapon === 'airstrike' }} disabled={weapon === 'hellfire' || weapon === 'airstrike'} onPress={() => setAimExpanded(value => !value)} style={{ width: 44, height: 44, borderRadius: 8, borderWidth: 1, borderColor: aimExpanded ? theme.colors.primary : theme.colors.border, alignItems: 'center', justifyContent: 'center', opacity: 1 }}><Copy style={{ fontSize: 13, fontWeight: '700' }}>Aim</Copy></Pressable>{movementControls}<View style={{ flex: compact ? undefined : 1, width: compact ? '100%' : undefined, maxWidth: compact ? undefined : 80 }}>{battleActions}</View></View></View>
+
+
+        <View><Copy numberOfLines={1} style={{ height: 18, fontSize: 12, lineHeight: 18 }}>{ARTILLERY_WEAPONS[weapon].name} · {weapon !== 'hellfire' && weapon !== 'airstrike' ? `${Math.round(angle)}° · ${Math.round(power)}% · ` : ''}Fuel {Math.round(current?.fuel ?? 0)} · Move {Math.max(0, 40 - game.movementUsed)} left</Copy><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}><View style={{ flexDirection: 'row', gap: 4, flexShrink: 0 }}>{payloadButton}<Pressable accessibilityRole="button" accessibilityLabel={aimExpanded ? 'Hide aim controls' : 'Show aim controls'} accessibilityState={{ expanded: aimExpanded, disabled: weapon === 'hellfire' || weapon === 'airstrike' }} disabled={weapon === 'hellfire' || weapon === 'airstrike'} onPress={() => setAimExpanded(value => !value)} style={{ width: 44, height: 44, borderRadius: 8, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: aimExpanded ? activePlayerColor : activePlayerColor+'22', alignItems: 'center', justifyContent: 'center', opacity: 1 }}><Copy style={{ fontSize: 13, fontWeight: '700', color: aimExpanded ? activePlayerInk : theme.colors.text }}>Aim</Copy></Pressable>{defenseButton}</View>{movementControls}<View style={{ flex: 1, minWidth: 56, maxWidth: compact ? undefined : 120 }}>{battleActions}</View></View></View>
     </View> : <View style={{ flexShrink: 0 }}>{battleActions}</View>;
     const payloadDialog = <Modal visible={payloadPickerOpen && !!game && !help && !settings} transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={() => setPayloadPickerOpen(false)}><View style={{ flex: 1, padding: 16, backgroundColor: '#081222BB', alignItems: 'center', justifyContent: 'center' }}><View accessibilityViewIsModal {...(Platform.OS === 'web' ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'payload-picker-title' } : {})} style={{ width: '100%', maxWidth: 560, maxHeight: Math.max(180, height - 32), padding: 12, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceRaised }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Copy nativeID="payload-picker-title" accessibilityRole="header" style={{ flex: 1, fontSize: 20, fontWeight: '800' }}>Choose payload</Copy><Button title="Close" onPress={() => setPayloadPickerOpen(false)} variant="ghost" size="sm"/></View><ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 4 }}>{ARTILLERY_WEAPON_ORDER.map(w => {
-        const selected = weapon === w, unavailable = !active || !game || !hasArtilleryWeapon(game, w), color = selected ? theme.colors.onPrimary : theme.colors.text;
-        return <Pressable key={w} accessibilityRole="button" accessibilityLabel={payloadLabel(w)} accessibilityState={{ selected, disabled: unavailable }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected } : {})} disabled={unavailable} onPress={() => selectPayload(w)} style={{ flexBasis: width >= 600 ? '30%' : '46%', flexGrow: 1, minHeight: 84, padding: 8, borderRadius: 10, borderWidth: 1, borderColor: selected ? theme.colors.primary : theme.colors.border, backgroundColor: selected ? theme.colors.primary : theme.colors.surface, alignItems: 'center', justifyContent: 'center', gap: 6, opacity: unavailable ? .45 : 1 }}><PayloadIcon weapon={w} color={color}/><Copy style={{ color, fontSize: 13, lineHeight: 18, fontWeight: '700', textAlign: 'center' }}>{payloadLabel(w)}</Copy></Pressable>;
+        const selected = weapon === w, unavailable = !active || interceptionRunning || !game || !hasArtilleryWeapon(game, w), color = selected ? activePlayerInk : theme.colors.text;
+        return <Pressable key={w} accessibilityRole="button" accessibilityLabel={payloadLabel(w)} accessibilityState={{ selected, disabled: unavailable }} {...(Platform.OS === 'web' ? { 'aria-pressed': selected } : {})} disabled={unavailable} onPress={() => selectPayload(w)} style={{ flexBasis: width >= 600 ? '30%' : '46%', flexGrow: 1, minHeight: 84, padding: 8, borderRadius: 10, borderWidth: 1, borderColor: selected ? activePlayerColor : theme.colors.border, backgroundColor: selected ? activePlayerColor : theme.colors.surface, alignItems: 'center', justifyContent: 'center', gap: 6, opacity: unavailable ? .45 : 1 }}><PayloadIcon weapon={w} color={color}/><Copy style={{ color, fontSize: 13, lineHeight: 18, fontWeight: '700', textAlign: 'center' }}>{ARTILLERY_WEAPONS[w].name}</Copy>{ammoBadge(w, selected)}</Pressable>;
     })}</ScrollView></View></View></Modal>;
-    const shieldDialog = <Modal visible={!!shieldRequest} transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={() => setShieldRequest(null)}><View style={{ flex: 1, backgroundColor: '#081222BB', padding: 20, alignItems: 'center', justifyContent: 'center' }}><View accessibilityViewIsModal {...(Platform.OS === 'web' ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'shield-confirm-title' } : {})} style={{ width: '100%', maxWidth: 380, padding: 20, gap: 16, borderRadius: 18, borderWidth: 2, borderColor: theme.colors.primary, backgroundColor: theme.colors.surfaceRaised }}><Copy nativeID="shield-confirm-title" accessibilityRole="header" style={{ fontSize: 24, lineHeight: 30, fontWeight: '800' }}>SHIELDS UP??</Copy><Copy>Raise this tank's one-use shield? It absorbs ordinary damage and blocks EMP. Your aim stays unchanged.</Copy>{game?.empWindow ? <Copy>The EMP extra-shot countdown keeps running.</Copy> : null}<Button title="Raise shields" onPress={confirmShield}/><Button title="Cancel" onPress={() => setShieldRequest(null)} variant="secondary"/></View></View></Modal>;
+    const defenseDialog = <Modal visible={!!defenseRequest} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setDefenseRequest(null)}>
+        <View style={{flex:1,padding:16,backgroundColor:'#081222BB',alignItems:'center',justifyContent:'center'}}>
+            <View accessibilityViewIsModal {...(Platform.OS==='web'?{role:'dialog','aria-modal':true,'aria-labelledby':'defenses-title'}:{})} style={{width:'100%',maxWidth:520,maxHeight:Math.max(180,height-32),padding:12,gap:10,borderRadius:16,borderWidth:1,borderColor:theme.colors.border,backgroundColor:theme.colors.surfaceRaised}}>
+                <View style={{flexDirection:'row',alignItems:'center',gap:8}}><Copy nativeID="defenses-title" accessibilityRole="header" style={{flex:1,fontSize:20,fontWeight:'800'}}>Defenses</Copy><Button title="Close" onPress={()=>setDefenseRequest(null)} variant="ghost" size="sm"/></View>
+                <ScrollView contentContainerStyle={{flexDirection:'row',flexWrap:'wrap',gap:8,paddingBottom:4}}>
+                    {current?.human && ([
+                        {kind:'shield' as const,name:'Shield',armed:current.shield>0,charges:current.shieldCharges,status:current.shield>0?`${current.shield}/50 energy · ${current.shieldTurns} turns`:'Absorbs damage · lasts up to 5 turns'},
+                        {kind:'air' as const,name:'Air defense',armed:current.airDefenseTurns>0,charges:current.airDefenseCharges,status:current.airDefenseTurns>0?`Active · ${current.airDefenseTurns} turns`:'Secret drone protection · 4 turns'},
+                        {kind:'crab' as const,name:'Crab walk',armed:current.crabWalkArmed,charges:current.crabWalkCharges,status:current.crabWalkArmed?'Armed · one automatic dodge':'One automatic dodge · up to 40 units'},
+                    ]).map(item=>{
+                        const unlimited=!!game?.rules.practice&&item.kind==='air';
+                        const disabled=item.armed||(!unlimited&&item.charges<=0);
+                        return <Pressable key={item.kind} accessibilityRole="button" accessibilityLabel={item.name} accessibilityHint={`${item.status}. ${unlimited?'Unlimited charges':`${item.charges} charge remaining`}`} accessibilityState={{disabled}} disabled={disabled} onPress={()=>chooseDefense(item.kind)} style={{flexBasis:width>=500?'30%':'46%',flexGrow:1,minHeight:112,padding:10,gap:6,borderWidth:1,borderRadius:12,borderColor:activePlayerColor,backgroundColor:item.armed?activePlayerColor+'22':theme.colors.surface,opacity:disabled&&!item.armed?.5:1}}><Copy style={{fontSize:16,fontWeight:'800',color:theme.colors.text}}>{item.name}</Copy><Copy style={{fontSize:13,lineHeight:18}}>{item.status}</Copy><Copy style={{fontSize:13,fontWeight:'700'}}>{unlimited?'Unlimited':`${item.charges} charge`}</Copy></Pressable>;
+                    })}
+                </ScrollView>
+            </View>
+        </View>
+    </Modal>;
+    const shieldDialog = <Modal visible={!!shieldRequest} transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={() => setShieldRequest(null)}><View style={{ flex: 1, backgroundColor: '#081222BB', padding: 20, alignItems: 'center', justifyContent: 'center' }}><View accessibilityViewIsModal {...(Platform.OS === 'web' ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'shield-confirm-title' } : {})} style={{ width: '100%', maxWidth: 380, padding: 20, gap: 16, borderRadius: 18, borderWidth: 2, borderColor: theme.colors.primary, backgroundColor: theme.colors.surfaceRaised }}><Copy nativeID="shield-confirm-title" accessibilityRole="header" style={{ fontSize: 24, lineHeight: 30, fontWeight: '800' }}>SHIELDS UP??</Copy><Copy>Raise this tank's one-use shield? It loses 10 energy per completed turn, lasts at most five turns, absorbs ordinary damage, and blocks EMP. Your aim stays unchanged.</Copy>{game?.empWindow ? <Copy>The EMP extra-shot countdown keeps running.</Copy> : null}<Button title="Raise shields" onPress={confirmShield}/><Button title="Cancel" onPress={() => setShieldRequest(null)} variant="secondary"/></View></View></Modal>;
     return <GameShell title="Scorch" contentMaxWidth={2560} backgroundImageOpacity={.03} onBack={() => {
             cancelLaunch(true);
             if (help)
@@ -757,17 +860,17 @@ export default function CraterClashScreen() {
                     setSettings(v => !v);
                 else
                     setHelp(true);
-            }} variant="ghost" size="sm"/>} >{shieldDialog}{payloadDialog}<Modal visible={launchCountdown !== undefined} transparent animationType="none" statusBarTranslucent onRequestClose={() => cancelLaunch()}><View accessibilityViewIsModal style={{ flex: 1, backgroundColor: '#07121DE8', alignItems: 'center', justifyContent: 'center' }}><Copy style={{ color: '#A9EDE4', fontSize: 18, fontWeight: '800', letterSpacing: 4 }}>HELLFIRE</Copy><Copy accessibilityLiveRegion="assertive" accessibilityLabel={`Hellfire launch in ${launchCountdown ?? 0}`} style={{ color: '#FFFFFF', fontSize: Math.min(width, height) * .34, lineHeight: Math.min(width, height) * .4, fontWeight: '900' }}>{launchCountdown}</Copy><Copy style={{ color: '#FFFFFF', fontSize: 17, lineHeight: 23, fontWeight: '700', textAlign: 'center', maxWidth: 440, paddingHorizontal: 20 }}>Wait until the drone clears cover, then tap your target again to release.</Copy><Copy style={{ color: '#A9EDE4', fontSize: 13, lineHeight: 18, textAlign: 'center', marginTop: 6 }}>One fast flyover · time your tap</Copy></View></Modal>
+            }} variant="ghost" size="sm"/>} >{shieldDialog}{defenseDialog}{payloadDialog}<Modal visible={launchCountdown !== undefined} transparent animationType="none" statusBarTranslucent onRequestClose={() => cancelLaunch()}><View accessibilityViewIsModal style={{ flex: 1, backgroundColor: '#07121DE8', alignItems: 'center', justifyContent: 'center' }}><Copy style={{ color: '#A9EDE4', fontSize: 18, fontWeight: '800', letterSpacing: 4 }}>HELLFIRE</Copy><Copy accessibilityLiveRegion="assertive" accessibilityLabel={`Hellfire launch in ${launchCountdown ?? 0}`} style={{ color: '#FFFFFF', fontSize: Math.min(width, height) * .34, lineHeight: Math.min(width, height) * .4, fontWeight: '900' }}>{launchCountdown}</Copy><Copy style={{ color: '#FFFFFF', fontSize: 17, lineHeight: 23, fontWeight: '700', textAlign: 'center', maxWidth: 440, paddingHorizontal: 20 }}>Wait until the drone clears cover, then click or tap once to launch at that point.</Copy><Copy style={{ color: '#A9EDE4', fontSize: 13, lineHeight: 18, textAlign: 'center', marginTop: 6 }}>One fast flyover · time your tap</Copy></View></Modal>
  {help ? <ScrollView key="help" scrollEnabled={!controlDragging} contentContainerStyle={styles.page}>
         <Copy style={styles.heading}>Make a little impact.</Copy>
-        <Copy>Last team standing wins in Teams; last tank standing wins in Free-for-all. Take turns, carve craters, and use the landscape to your advantage.</Copy>{[
+        <Copy>Last team standing wins in Teams; last tank standing wins in Free-for-all. At 80 turns, the side with more total health wins; tied health is a draw. Take turns, carve craters, and use the landscape to your advantage.</Copy>{[
                 ['1 · Aim your arc', 'Drag anywhere on the battlefield, or adjust Angle and Power. 0° points right, 90° points straight up, and 180° points left. Controls allow 5–175°. More power sends your shot farther. Each tank remembers its angle and power. Returning turns and successful movement make small settling adjustments; blocked moves, shields, and menus leave your aim unchanged.'],
                 ['2 · Read the wind', 'The windsock shows the direction and strength of the breeze. Wind holds steady for two to four completed turns before changing, and stays fixed while you aim or fire. Your aim guide is a starting direction, so watch each shot and adjust.'],
-                ['3 · Choose your impact', 'Standard shells are unlimited. Burst spreads three shots; Ricochet can bounce once or twice off terrain, but direct hits on tanks or cover detonate immediately; Quake sends a ground shock through tanks and cover within 150 units while leaving a smaller 45-unit crater at impact; Heavy hits harder; Drill penetrates into soil before exploding; EMP damages and disables unshielded tanks without digging terrain or breaking cover. Active shields block EMP damage and disable effects entirely. If EMP disables a surviving enemy, you get 25 seconds after impact for one extra shot. Use any payload except EMP; the turn passes automatically if the timer expires, even in the menu. One airstrike is shared by all tanks each round. It unlocks late, drops three modest missiles at random positions, and does not use angle or power. Once anyone uses it, it is gone for everyone until the next round. Bunker Buster drills deep at a slight angle through cover and soil before a visible underground blast; Drill tunnels straight down a shorter distance. Shell Shock splits overhead into five falling bomblets. Hellfire uses timed release: mark an area, then press FIRE for the full-screen 3–2–1 countdown. The drone then crosses left to right. When the drone has cleared cover, tap the target again to release. Before the countdown, tapping only marks the target; during the flyover, a tap chooses the final target and fires. It dives toward the last mark with limited steering, then commits to its path: early releases can hit cover and late releases can miss. Ammo is spent only on release. The drone continues until it exits. Toggle Hellfire off or change payload to disarm. If the pass ends unused, mark again and press FIRE for another countdown. The ordinary turn timer pauses during the countdown but resumes during the flyover; EMP time keeps running. In Practice mode every payload is unlimited and Airstrike is available from the start. Normal special ammo refills each round. Check the counts beside each weapon.'],
-                ['4 · Protect your crew', 'Tanks start each round with 150 HP. Use the Shield button by movement, or double-tap your active tank, then confirm SHIELDS UP?? before firing. It absorbs ordinary damage and completely blocks EMP, but terrain can still collapse beneath you. Falling into a crater can hurt.'],
-                ['5 · Keep the match moving', 'After turn 40, an orbital storm damages tanks every turn. At turn 80, the team with the most total health wins (or the healthiest tank in Free-for-all). A tie is a draw. Next round creates fresh terrain and keeps your win totals.'],
-                ['Build your battlefield', 'Scene generator controls hills, roughness, and maximum wind. Trees, mountain outcrops, buildings, boulders, and rocks provide destructible cover matched to your world. The exact terrain and cover placement are a surprise, revealed when the match launches. Each launch and next round makes fresh terrain with your chosen settings.'],
-                ['Team up', 'Choose Teal or Orange for every tank, including bots. Allies can cooperate against another team. Three tanks make a 2-versus-1 match. Shots do not damage teammates, but you can still hurt yourself; falls and the orbital storm remain dangerous.'],
+                ['3 · Choose your impact', 'Standard shells are unlimited. Burst spreads three shots; Ricochet can bounce once or twice off terrain, but direct hits on tanks or cover detonate immediately; Quake sends a ground shock through tanks and cover within 150 units while leaving a smaller 45-unit crater at impact; Heavy hits harder; EMP deals damage and disrupts air weapons without digging terrain or breaking cover. Active shields block EMP damage and disable effects entirely. An unshielded enemy hit by EMP loses Airstrike and Hellfire for its next three turns. Electrical currents persist around the tank and its badge counts down remaining turns; normal payloads and movement still work. Shields block both EMP damage and disruption. One airstrike is shared by all tanks each round. It unlocks late, drops three modest missiles at random positions, and does not use angle or power. Once anyone uses it, it is gone for everyone until the next round. Bunker Buster drills deep at a slight angle through cover and soil before a visible underground blast; Shell Shock splits overhead into five falling bomblets. Hellfire uses timed release: select it and press FIRE for the full-screen 3–2–1 countdown. The drone then flies in from your side of the battlefield. When the drone has cleared cover, click or tap once to launch at that point. The themed target cursor appears during the flyover. No preliminary target mark is needed. It dives toward the clicked point with limited steering, then commits to its path: early releases can hit cover and late releases can miss. Grenade has three rounds and a five-second fuse. Air defense has one charge per round and secretly protects you for four completed turns, activated from Defenses without ending your turn. Crab walk has one charge per round: arm it for one automatic dodge when an incoming impact threatens within 90 units. It moves up to 40 units using fuel, and cover, craters, and slopes can block escape. Crab walk is limited to one use per round, including Practice mode. Shield also has one charge per round in all modes. Practice mode allows unlimited Air defense activations. If an enemy defense is active when the drone enters, an interceptor hits it after 2.4 seconds and it falls into destructible wreckage. Release Hellfire before interception or lose the missile and your turn. A missile already released continues to its target. Menus pause the interception. Ammo is normally spent on release; an intercepted unreleased drone also costs its Hellfire. The drone continues until it exits. Toggle Hellfire off or change payload to disarm. If the pass ends unused, press FIRE for another countdown. The ordinary turn timer pauses during the countdown but resumes during the flyover. In Practice mode every payload is unlimited and Airstrike is available from the start. Normal special ammo refills each round. Check the counts beside each weapon.'],
+                ['4 · Protect your crew', 'Tanks start each round with 150 HP. Use the Shield button by movement, or double-tap your active tank, then confirm SHIELDS UP?? before firing. It loses 10 energy each completed turn in addition to damage taken, lasting at most five turns, and completely blocks EMP; it expires sooner if its energy is depleted. The shield flickers out when it expires or breaks. Terrain can still collapse beneath you. Falling into a crater can hurt.'],
+                ['5 · Keep the match moving', 'At turn 80, the team with the most total health wins (or the healthiest tank in Free-for-all). A tie is a draw. Next round creates fresh terrain and keeps your win totals.'],
+                ['Build your battlefield', 'Scene generator controls hills, roughness, and maximum wind. Trees, mountain outcrops, buildings, eight smaller house styles, boulders, and rocks provide destructible cover matched to your world. The exact terrain and cover placement are a surprise, revealed when the match launches. Each launch and next round makes fresh terrain with your chosen settings.'],
+                ['Team up', 'Choose Teal or Orange for every tank, including bots. Allies can cooperate against another team. Three tanks make a 2-versus-1 match. Shots do not damage teammates, but you can still hurt yourself; falls remain dangerous.'],
                 ['Move with care', 'Move up to 40 units per turn in 20-unit steps, using fuel. Every tank gets 100 fuel per round. Craters, cover, and steep slopes can block a move. Movement does not reset the turn timer.'],
                 ['Set the pace', 'Choose unlimited rounds or best of 3, 5, or 7. Timed turns pass automatically when time runs out, without consuming ammo. The practice aim guide extends the approximate opening arc without revealing an exact trajectory or impact; sound and haptics are separate optional settings.'],
                 ['Bring the whole couch', 'Choose 2–4 tanks and up to four humans. Pass the device when the active name changes. Bots take their own turns. Settings and this guide pause bot decisions.'],
@@ -817,7 +920,7 @@ export default function CraterClashScreen() {
             <View style={styles.wrap}>{(['easy', 'normal', 'hard'] as const).map(d => <Choice key={d} label={d[0].toUpperCase() + d.slice(1)} selected={difficulty === d} onPress={() => setDifficulty(d)}/>)}</View>
             </SetupCell></View> : null}{matchRules}{preferences}{appearance}<View style={{ gap: 8, paddingTop: 4 }}>
         <Copy style={styles.heading}>Scene generator</Copy>
-        <Copy>Choose the character of your battlefield. Its exact layout stays hidden until launch. Include {ARTILLERY_MIN_OBSTACLES}–{ARTILLERY_MAX_OBSTACLES} trees, outcrops, buildings, boulders, and rocks for destructible cover.</Copy>
+        <Copy>Choose the character of your battlefield. Its exact layout stays hidden until launch. Include {ARTILLERY_MIN_OBSTACLES}–{ARTILLERY_MAX_OBSTACLES} trees, outcrops, buildings, eight smaller house styles, boulders, and rocks for destructible cover.</Copy>
         <View style={[styles.wrap, { gap: 16 }]}>
         <SceneDial onInteractionChange={setControlDragging} label="Hill height" value={terrain.hillHeight} min={0} max={100} onChange={v => changeTerrain('hillHeight', v)}/>
         <SceneDial onInteractionChange={setControlDragging} label="Roughness" value={terrain.roughness} min={0} max={100} onChange={v => changeTerrain('roughness', v)}/>
@@ -832,7 +935,7 @@ export default function CraterClashScreen() {
         </Pressable>
         </View>{setupError ? <Copy accessibilityLiveRegion="polite" style={{ color: theme.colors.error }}>{setupError}</Copy> : null}<Button title="Launch a match" onPress={begin} disabled={!teamValid} size="lg"/>
         </ScrollView> : <View style={{ flex: 1, minHeight: 0, overflow: 'hidden', flexDirection: compact ? 'row' : 'column', gap: compact ? 8 : 4 }}>
-        <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>{compact ? null : battleHud}<View onLayout={event => { const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout; setArenaSize(old => old.width === nextWidth && old.height === nextHeight ? old : { width: nextWidth, height: nextHeight }); }} style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#101A27', borderRadius: 12, overflow: 'hidden' }}>{battlefield}</View></View>
+        <View style={{ flex: 1, minHeight: 0, minWidth: 0 }}>{compact ? null : battleHud}<View onLayout={event => { const { width: nextWidth, height: nextHeight } = event.nativeEvent.layout; setArenaSize(old => old.width === nextWidth && old.height === nextHeight ? old : { width: nextWidth, height: nextHeight }); }} style={{ flex: 1, minHeight: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: '#101A27', borderRadius: 12, overflow: 'hidden' }}>{battlefield}{aimOverlay}</View></View>
         <View style={{ width: compact ? railWidth : '100%', justifyContent: 'center', flexShrink: 0, zIndex: 2 }}>{compact ? battleHud : null}{battleControls}</View>
         </View>}
  </GameShell>;

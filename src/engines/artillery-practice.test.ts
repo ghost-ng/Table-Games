@@ -26,13 +26,16 @@ test('normal ammunition and shared strike limits reset each round; practice pers
   const practice = flat(true); practice.phase = 'over'; const next = nextArtilleryRound(practice);
   assert.equal(next.rules.practice, true); assert.equal(hasArtilleryWeapon(next, 'airstrike'), true);
 });
-test('practice EMP bonus cannot chain and AI chooses a legal shot with empty reserves', () => {
-  const state = flat(true); state.empWindow = { actor: 0, disabledIds: [1], deadline: 25000 };
+test('practice unlimited ammunition cannot bypass EMP support disruption', () => {
+  const state = flat(true); state.tanks[0].empTurns = 1;
   for (const tank of state.tanks) for (const key of Object.keys(tank.ammo) as (keyof typeof tank.ammo)[]) tank.ammo[key] = 0;
-  assert.equal(hasArtilleryWeapon(state, 'emp'), false);
-  assert.throws(() => fireArtilleryShot(state, { angle: 45, power: 50, weapon: 'emp' }, undefined, { now: 0 }), /EMP/);
-  const aim = chooseArtilleryShot(state, 'easy', () => 0.5); assert.notEqual(aim.weapon, 'emp'); assert.ok(hasArtilleryWeapon(state, aim.weapon));
-  assert.doesNotThrow(() => fireArtilleryShot(state, aim, undefined, { now: 0 }));
+  assert.equal(hasArtilleryWeapon(state, 'emp'), true);
+  for (const weapon of ['hellfire', 'airstrike'] as const) {
+    assert.equal(hasArtilleryWeapon(state, weapon), false);
+    assert.throws(() => fireArtilleryShot(state, { angle: 45, power: 50, weapon, target: { x: 500, y: 300 } }), /EMP/);
+  }
+  const aim = chooseArtilleryShot(state, 'hard', () => 0.5); assert.ok(hasArtilleryWeapon(state, aim.weapon));
+  const result = fireArtilleryShot(state, aim).state; assert.equal(result.tanks[0].empTurns, 0);
 });
 test('drone moves right for one pass without reversing or wrapping', () => {
   const state = flat(); assert.equal(getArtilleryDronePosition(state, 0).x, -40);

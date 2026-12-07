@@ -48,7 +48,7 @@ export const ARTILLERY_WEAPONS = {
   bunker: { name: 'Bunker Buster', description: 'Bores 130 units at a slight angle through soil or cover before an underground blast.', radius: 48, damage: 28 },
   shellshock: { name: 'Shell Shock', description: 'Splits overhead into five falling bomblets. Cover can intercept the parent.', radius: 17, damage: 14 },
   hellfire: { name: 'Hellfire', description: 'Drone missile lofts upward, briefly steers, then falls in a committed arc. It can miss.', radius: 30, damage: 46 },
-  airstrike: { name: 'Airstrike', description: 'One shared late-round strike: three modest missiles across the battlefield.', radius: 24, damage: 24 },
+  airstrike: { name: 'Airstrike', description: 'One shared late-round strike: three powerful missiles across the battlefield.', radius: 24, damage: 36 },
   shell: { name: 'Standard', description: 'Reliable blast. Unlimited ammunition.', radius: 35, damage: 38 },
   burst: { name: 'Burst', description: 'Three shells spread across the target.', radius: 25, damage: 26 },
   quake: { name: 'Quake', description: 'Ground shock damages tanks and cover within 150 units; a smaller 45-unit crater stays at impact.', radius: 45, shockRadius: 150, damage: 47 },

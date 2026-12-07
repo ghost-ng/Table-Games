@@ -48,7 +48,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
   for (let angle = Math.max(5, center.angle - step); difficulty !== 'easy' && angle <= Math.min(175, center.angle + step); angle += refinement) {
     for (let power = Math.max(10, center.power - step); power <= Math.min(100, center.power + step); power += refinement) {
       for (const weapon of ARTILLERY_WEAPON_ORDER) {
-        if (weapon === 'hellfire') continue;
+        if (weapon === 'hellfire' || weapon === 'airstrike') continue;
         if (weapon !== 'shell' && (!specialTurn || difficulty === 'normal' && !['grenade', 'burst', 'heavy', 'ricochet'].includes(weapon))) continue;
         if (!hasArtilleryWeapon(state, weapon)) continue;
         const candidate = { angle, power, weapon }, value = score(candidate);
@@ -56,7 +56,13 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
       }
     }
   }
-  if (difficulty === 'hard' && hasArtilleryWeapon(state, 'hellfire')) for (const enemy of state.tanks) {
+  // Airstrike ignores angle/power, so evaluate it once rather than in every aiming sample.
+  const supportTurn = specialTurn || bestScore < 0;
+  if ((supportTurn || difficulty === 'easy' && state.turn % 4 === 3) && hasArtilleryWeapon(state, 'airstrike')) {
+    const candidate: ArtilleryAim = { angle: 90, power: 50, weapon: 'airstrike' }, value = score(candidate);
+    if (value > bestScore) { best = candidate; bestScore = value; }
+  }
+  if (supportTurn && hasArtilleryWeapon(state, 'hellfire')) for (const enemy of state.tanks) {
     if (enemy.hp <= 0 || enemy.id === actor.id || (state.teamMode && enemy.team === actor.team)) continue;
     for (const elapsed of [0, 3, 5, 7, 9, 11]) {
       const candidate: ArtilleryAim = { angle: 90, power: 50, weapon: 'hellfire', target: {x:enemy.x,y:enemy.y}, droneOrigin: getArtilleryDronePosition(state,elapsed / 12 * ARTILLERY_DRONE_PASS_SECONDS) }, value = score(candidate);
@@ -65,6 +71,10 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
   }
   const jitter = () => { const n = rng(); if (!Number.isFinite(n) || n < 0 || n >= 1) throw new Error('Invalid random source.'); return n * 2 - 1; };
   const error = difficulty === 'easy' ? 12 : difficulty === 'normal' ? 6 : 0.35;
+  if (best.weapon === 'hellfire' && best.target) {
+    const error = difficulty === 'easy' ? 55 : difficulty === 'normal' ? 24 : 3;
+    return { ...best, target: { x: clamp(best.target.x + jitter() * error, 0, 1000), y: clamp(best.target.y + jitter() * error * .5, 0, 560) } };
+  }
   return { ...best, angle: clamp(best.angle + jitter() * error, 5, 175), power: clamp(best.power + jitter() * (difficulty === 'easy' ? 18 : difficulty === 'normal' ? 9 : error), 10, 100) };
 }
 
@@ -91,4 +101,18 @@ export function chooseArtilleryMove(state: ArtilleryState): -1 | 1 | null {
     if (value > bestValue) { bestValue = value; best = direction; }
   }
   return best;
+}
+
+/** Arm only against a living enemy that can use Hellfire before protection expires.
+ * Enemy concealed defense state is deliberately not consulted when planning shots. */
+export function shouldActivateArtilleryAirDefense(state: ArtilleryState): boolean {
+  const actor = state.tanks[state.current];
+  if (state.phase !== 'aim' || state.matchOver || !actor || actor.hp <= 0 || actor.airDefenseTurns > 0 || (!state.rules.practice && actor.airDefenseCharges <= 0)) return false;
+  return state.tanks.some(tank => tank.hp > 0 && tank.id !== actor.id && (!state.teamMode || tank.team !== actor.team) && tank.empTurns === 0 && (state.rules.practice || tank.ammo.hellfire > 0));
+}
+
+export function artilleryDroneReleaseTime(state: ArtilleryState, aim: ArtilleryAim): number {
+  const rightward = state.tanks[state.current].x < 500;
+  const x = aim.droneOrigin?.x ?? (rightward ? -40 : 1040);
+  return clamp((rightward ? x + 40 : 1040 - x) / 1080 * ARTILLERY_DRONE_PASS_SECONDS, .25, ARTILLERY_DRONE_PASS_SECONDS - .1);
 }

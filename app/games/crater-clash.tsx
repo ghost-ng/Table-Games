@@ -17,7 +17,7 @@ import { useArtilleryFeedback } from '../../src/components/games/artillery/useAr
 import { initialTankAim, setTankAim, nudgeTankAim, type TankAimMemory } from '../../src/components/games/artillery/aimMemory';
 import ArtilleryBoard from '../../src/components/games/artillery/ArtilleryBoard';
 import { ARTILLERY_DRONE_PASS_SECONDS, ARTILLERY_AIR_DEFENSE_INTERCEPT_MS, activateArtilleryAirDefense, activateArtilleryCrabWalk, getArtilleryAirDefense, resolveArtilleryDroneInterception, terrainHeight, createArtilleryGame, getArtilleryDronePosition, hasArtilleryWeapon, moveArtilleryTank, skipArtilleryTurn, generateArtilleryBotNames, fireArtilleryShot, activateShield, nextArtilleryRound, DEFAULT_ARTILLERY_SCENE, ARTILLERY_MIN_OBSTACLES, ARTILLERY_MAX_OBSTACLES, expireArtilleryEMPWindow, ARTILLERY_EMP_WINDOW_MS, ARTILLERY_START_HEALTH, ARTILLERY_WEAPON_ORDER, ARTILLERY_WEAPONS } from '../../src/engines/artillery';
-import { chooseArtilleryShot, chooseArtilleryMove } from '../../src/ai/artillery-ai';
+import { chooseArtilleryShot, chooseArtilleryMove, shouldActivateArtilleryAirDefense, artilleryDroneReleaseTime } from '../../src/ai/artillery-ai';
 type Game = ReturnType<typeof createArtilleryGame>;
 type Aim = Parameters<typeof fireArtilleryShot>[1];
 type Shot = ReturnType<typeof fireArtilleryShot>['shot'];
@@ -246,6 +246,7 @@ export default function CraterClashScreen() {
     const [flyoverEnded, setFlyoverEnded] = useState(false);
     const droneTime = useRef(0);
     const dronePass = useRef(false);
+    const botDronePlan = useRef<{ aim: Aim; release: number; revision: number; round: number; actor: number } | null>(null);
     const droneLaunchState = useRef<typeof game>(null);
     const startDronePass = useCallback((elapsed = 0) => {
         if (dronePass.current||interception.current||queuedWreckage.current) return;
@@ -378,7 +379,7 @@ export default function CraterClashScreen() {
         if (!state || locked.current || state.phase !== 'aim'||(interception.current&&aim.weapon!=='hellfire')||interception.current?.released||interception.current?.hit||queuedWreckage.current)
             return;
         if (aim.weapon === 'hellfire') {
-            if (!state.tanks[state.current].human && !dronePass.current) startDronePass(Math.max(0, Math.min(ARTILLERY_DRONE_PASS_SECONDS - .1, (state.tanks[state.current].x < 500 ? (aim.droneOrigin?.x ?? -40) + 40 : 1040 - (aim.droneOrigin?.x ?? 1040)) / 1080 * ARTILLERY_DRONE_PASS_SECONDS)));
+
             if (!dronePass.current || droneTime.current >= ARTILLERY_DRONE_PASS_SECONDS) return;
             aim = { ...aim, droneOrigin: getArtilleryDronePosition(state, droneTime.current) };
         }
@@ -500,7 +501,19 @@ export default function CraterClashScreen() {
         fire({ angle, power, weapon: 'hellfire', target: mark, droneOrigin: origin });
     };
     useEffect(() => {
-        if (!game || game.phase !== 'aim' || game.tanks[game.current].human || animating || help || settings || shieldRequest || defenseRequest || interceptionRunning || interceptionBlocking)
+        const plan = botDronePlan.current, state = latest.current;
+        if (!plan) return;
+        if (!state || state.round !== plan.round || state.revision !== plan.revision || state.tanks[state.current].id !== plan.actor || state.phase !== 'aim' || interception.current?.hit) { botDronePlan.current = null; return; }
+        if (help || settings || animating || !droneActive) return;
+        // React to a visible interceptor, never to the enemy's concealed defense selection.
+        const emergency = !!interception.current && droneElapsed >= .9;
+        if (droneElapsed >= plan.release || emergency) {
+            botDronePlan.current = null;
+            fire({ ...plan.aim, droneOrigin: getArtilleryDronePosition(state, droneElapsed) });
+        }
+    }, [game, droneElapsed, droneActive, help, settings, animating, fire]);
+    useEffect(() => {
+        if (!game || game.phase !== 'aim' || game.tanks[game.current].human || animating || help || settings || shieldRequest || defenseRequest || interceptionRunning || interceptionBlocking || droneActive || botDronePlan.current)
             return;
         const revision = game.revision;
         const timer = setTimeout(() => {
@@ -524,11 +537,19 @@ export default function CraterClashScreen() {
                     latest.current = next;
                     setGame(next);
                 }
-                fire(chooseArtilleryShot(next, difficulty));
+                if (shouldActivateArtilleryAirDefense(next)) {
+                    next = activateArtilleryAirDefense(next, next.revision);
+                    latest.current = next; setGame(next);
+                }
+                const aim = chooseArtilleryShot(next, difficulty);
+                if (aim.weapon === 'hellfire') {
+                    botDronePlan.current = { aim, release: artilleryDroneReleaseTime(next, aim), revision: next.revision, round: next.round, actor: next.tanks[next.current].id };
+                    startDronePass();
+                } else fire(aim);
             }
         }, reducedMotion ? 150 : 700);
         return () => clearTimeout(timer);
-    }, [game, animating, help, settings, shieldRequest, defenseRequest, interceptionRunning, interceptionBlocking, difficulty, fire, reducedMotion]);
+    }, [game, animating, help, settings, shieldRequest, defenseRequest, interceptionRunning, interceptionBlocking, difficulty, fire, reducedMotion, droneActive, startDronePass]);
     useEffect(() => {
         if (!game || game.phase !== 'aim')
             return;
@@ -866,7 +887,7 @@ export default function CraterClashScreen() {
         <Copy>Last team standing wins in Teams; last tank standing wins in Free-for-all. At 80 turns, the side with more total health wins; tied health is a draw. Take turns, carve craters, and use the landscape to your advantage.</Copy>{[
                 ['1 · Aim your arc', 'Drag anywhere on the battlefield, or adjust Angle and Power. 0° points right, 90° points straight up, and 180° points left. Controls allow 5–175°. More power sends your shot farther. Each tank remembers its angle and power. Returning turns and successful movement make small settling adjustments; blocked moves, shields, and menus leave your aim unchanged.'],
                 ['2 · Read the wind', 'The windsock shows the direction and strength of the breeze. Wind holds steady for two to four completed turns before changing, and stays fixed while you aim or fire. Your aim guide is a starting direction, so watch each shot and adjust.'],
-                ['3 · Choose your impact', 'Standard shells are unlimited. Burst spreads three shots; Ricochet can bounce once or twice off terrain, but direct hits on tanks or cover detonate immediately; Quake sends a ground shock through tanks and cover within 150 units while leaving a smaller 45-unit crater at impact; Heavy hits harder; EMP deals damage and disrupts air weapons without digging terrain or breaking cover. Active shields block EMP damage and disable effects entirely. An unshielded enemy hit by EMP loses Airstrike and Hellfire for its next three turns. Electrical currents persist around the tank and its badge counts down remaining turns; normal payloads and movement still work. Shields block both EMP damage and disruption. One airstrike is shared by all tanks each round. It unlocks late, drops three modest missiles at random positions, and does not use angle or power. Once anyone uses it, it is gone for everyone until the next round. Bunker Buster drills deep at a slight angle through cover and soil before a visible underground blast; Shell Shock splits overhead into five falling bomblets. Hellfire uses timed release: select it and press FIRE for the full-screen 3–2–1 countdown. The drone then flies in from your side of the battlefield. When the drone has cleared cover, click or tap once to launch at that point. The themed target cursor appears during the flyover. No preliminary target mark is needed. It dives toward the clicked point with limited steering, then commits to its path: early releases can hit cover and late releases can miss. Grenade has three rounds and a five-second fuse. Air defense has one charge per round and secretly protects you for four completed turns, activated from Defenses without ending your turn. Crab walk has one charge per round: arm it for one automatic dodge when an incoming impact threatens within 90 units. It moves up to 40 units using fuel, and cover, craters, and slopes can block escape. Crab walk is limited to one use per round, including Practice mode. Shield also has one charge per round in all modes. Practice mode allows unlimited Air defense activations. If an enemy defense is active when the drone enters, an interceptor hits it after 2.4 seconds and it falls into destructible wreckage. Release Hellfire before interception or lose the missile and your turn. A missile already released continues to its target. Menus pause the interception. Ammo is normally spent on release; an intercepted unreleased drone also costs its Hellfire. The drone continues until it exits. Toggle Hellfire off or change payload to disarm. If the pass ends unused, press FIRE for another countdown. The ordinary turn timer pauses during the countdown but resumes during the flyover. In Practice mode every payload is unlimited and Airstrike is available from the start. Normal special ammo refills each round. Check the counts beside each weapon.'],
+                ['3 · Choose your impact', 'Standard shells are unlimited. Burst spreads three shots; Ricochet can bounce once or twice off terrain, but direct hits on tanks or cover detonate immediately; Quake sends a ground shock through tanks and cover within 150 units while leaving a smaller 45-unit crater at impact; Heavy hits harder; EMP deals damage and disrupts air weapons without digging terrain or breaking cover. Active shields block EMP damage and disable effects entirely. An unshielded enemy hit by EMP loses Airstrike and Hellfire for its next three turns. Electrical currents persist around the tank and its badge counts down remaining turns; normal payloads and movement still work. Shields block both EMP damage and disruption. One airstrike is shared by all tanks each round. It unlocks late, drops three powerful missiles at random positions, and does not use angle or power. Once anyone uses it, it is gone for everyone until the next round. Bunker Buster drills deep at a slight angle through cover and soil before a visible underground blast; Shell Shock splits overhead into five falling bomblets. Hellfire uses timed release: select it and press FIRE for the full-screen 3–2–1 countdown. The drone then flies in from your side of the battlefield. When the drone has cleared cover, click or tap once to launch at that point. The themed target cursor appears during the flyover. No preliminary target mark is needed. It dives toward the clicked point with limited steering, then commits to its path: early releases can hit cover and late releases can miss. Grenade has three rounds and a five-second fuse. Air defense has one charge per round and secretly protects you for four completed turns, activated from Defenses without ending your turn. Crab walk has one charge per round: arm it for one automatic dodge when an incoming impact threatens within 90 units. It moves up to 40 units using fuel, and cover, craters, and slopes can block escape. Crab walk is limited to one use per round, including Practice mode. Shield also has one charge per round in all modes. Practice mode allows unlimited Air defense activations. If an enemy defense is active when the drone enters, an interceptor hits it after 2.4 seconds and it falls into destructible wreckage. Release Hellfire before interception or lose the missile and your turn. A missile already released continues to its target. Menus pause the interception. Ammo is normally spent on release; an intercepted unreleased drone also costs its Hellfire. The drone continues until it exits. Toggle Hellfire off or change payload to disarm. If the pass ends unused, press FIRE for another countdown. The ordinary turn timer pauses during the countdown but resumes during the flyover. In Practice mode every payload is unlimited and Airstrike is available from the start. Normal special ammo refills each round. Check the counts beside each weapon.'],
                 ['4 · Protect your crew', 'Tanks start each round with 150 HP. Use the Shield button by movement, or double-tap your active tank, then confirm SHIELDS UP?? before firing. It loses 10 energy each completed turn in addition to damage taken, lasting at most five turns, and completely blocks EMP; it expires sooner if its energy is depleted. The shield flickers out when it expires or breaks. Terrain can still collapse beneath you. Falling into a crater can hurt.'],
                 ['5 · Keep the match moving', 'At turn 80, the team with the most total health wins (or the healthiest tank in Free-for-all). A tie is a draw. Next round creates fresh terrain and keeps your win totals.'],
                 ['Build your battlefield', 'Scene generator controls hills, roughness, and maximum wind. Trees, mountain outcrops, buildings, eight smaller house styles, boulders, and rocks provide destructible cover matched to your world. The exact terrain and cover placement are a surprise, revealed when the match launches. Each launch and next round makes fresh terrain with your chosen settings.'],

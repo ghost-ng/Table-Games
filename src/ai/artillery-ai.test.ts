@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseArtilleryShot, chooseArtilleryMove } from './artillery-ai';
-import { createArtilleryGame, hasArtilleryWeapon, ARTILLERY_START_HEALTH, moveArtilleryTank, fireArtilleryShot } from '../engines/artillery';
+import { chooseArtilleryShot, chooseArtilleryMove, shouldActivateArtilleryAirDefense, artilleryDroneReleaseTime } from './artillery-ai';
+import { createArtilleryGame, traceShot, getArtilleryDronePosition, activateArtilleryAirDefense, hasArtilleryWeapon, ARTILLERY_START_HEALTH, moveArtilleryTank, fireArtilleryShot } from '../engines/artillery';
 test('AI returns legal reproducible shots and preserves its input', () => {
   const state = createArtilleryGame({ teamMode: false, scene: { obstacles: 0 }, players: 2, humanCount: 0, rng: () => 0.5 }), before = JSON.stringify(state);
   state.tanks[0].ammo = { grenade: 0, burst: 0, quake: 0, heavy: 0, drill: 0, emp: 0, ricochet: 0, bunker: 0, shellshock: 0, hellfire: 0, airstrike: 0 };
@@ -109,4 +109,60 @@ test('normal bots deal less damage than hard across a spread of aiming errors',(
  let normal=0,hard=0;
  for(let i=0;i<21;i++){const rng=()=>(i+.5)/21;normal+=state.tanks[1].hp-fireArtilleryShot(state,chooseArtilleryShot(state,'normal',rng)).state.tanks[1].hp;hard+=state.tanks[1].hp-fireArtilleryShot(state,chooseArtilleryShot(state,'hard',rng)).state.tanks[1].hp;}
  assert.ok(hard>0);assert.ok(normal<hard*.65,JSON.stringify({normal,hard}));
+});
+
+
+test('bots arm air defense against available enemy Hellfire, preserve shot, and conserve spent protection', () => {
+  const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, obstacles: 0 } });
+  assert.equal(shouldActivateArtilleryAirDefense(state), true);
+  const defended = activateArtilleryAirDefense(state);
+  assert.equal(defended.current, state.current); assert.equal(defended.turn, state.turn);
+  assert.equal(shouldActivateArtilleryAirDefense(defended), false);
+  defended.tanks[0].airDefenseTurns = 0; assert.equal(shouldActivateArtilleryAirDefense(defended), false);
+  state.tanks[1].empTurns = 3; assert.equal(shouldActivateArtilleryAirDefense(state), false);
+  state.tanks[1].empTurns = 0; state.tanks[1].ammo.hellfire = 0; assert.equal(shouldActivateArtilleryAirDefense(state), false);
+  state.rules.practice = true; assert.equal(shouldActivateArtilleryAirDefense(state), true);
+  state.tanks[1].hp = 0; assert.equal(shouldActivateArtilleryAirDefense(state), false);
+});
+
+test('air defense ignores allies and AI does not read hidden enemy defenses when choosing shots', () => {
+  const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, obstacles: 0 } });
+  const shot = chooseArtilleryShot(state, 'normal', () => .5);
+  state.tanks[1].airDefenseTurns = 4;
+  assert.deepEqual(chooseArtilleryShot(state, 'normal', () => .5), shot);
+  state.teamMode = true; state.tanks[1].team = state.tanks[0].team;
+  assert.equal(shouldActivateArtilleryAirDefense(state), false);
+});
+
+test('normal AI can use Hellfire to get past blocking cover with imperfect targeting', () => {
+  const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 600, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+  state.tanks[1].x = 700;
+  state.obstacles = [{ id: 0, kind: 'building', x: 145, y: -100, width: 30, height: 465, hp: 60, maxHp: 60 }];
+  const aim = chooseArtilleryShot(state, 'normal', () => .75);
+  assert.equal(aim.weapon, 'hellfire'); assert.notEqual(aim.target!.x, state.tanks[1].x);
+  assert.doesNotThrow(() => fireArtilleryShot(state, aim));
+  for (const current of [0, 1]) {
+    state.current = current;
+    const droneOrigin = getArtilleryDronePosition(state, 3);
+    assert.equal(artilleryDroneReleaseTime(state, { ...aim, droneOrigin }), 3);
+  }
+});
+
+test('available airstrike is useful to bots and its three missiles deal stronger damage', () => {
+  for (const difficulty of ['easy', 'normal', 'hard'] as const) {
+    const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+    state.turn = difficulty === 'easy' ? 7 : 4; state.airstrike.unlocked = true;
+    const actor = state.tanks[0]; for (const weapon of Object.keys(actor.ammo) as (keyof typeof actor.ammo)[]) actor.ammo[weapon] = weapon === 'airstrike' ? 1 : 0;
+    const air = { angle: 90, power: 50, weapon: 'airstrike' as const };
+    const strike = traceShot(state, air); assert.equal(strike.explosions.length, 3);
+    state.tanks[1].x = strike.explosions[2].x;
+    // Keep the shooter away from all three impacts; unsafe strikes should be rejected.
+    actor.x = Array.from({ length: 19 }, (_, i) => 25 + i * 50).sort((a, b) => Math.min(...strike.explosions.map(e => Math.abs(b - e.x))) - Math.min(...strike.explosions.map(e => Math.abs(a - e.x))))[0];
+    state.obstacles = [-1, 1].map((side, id) => ({ id, kind: 'building' as const, x: actor.x + side * 45, y: -100, width: 20, height: 465, hp: 60, maxHp: 60 }));
+    const chosen = chooseArtilleryShot(state, difficulty, () => .5);
+    assert.equal(chosen.weapon, 'airstrike', difficulty);
+    const result = fireArtilleryShot(state, air).state;
+    assert.ok(state.tanks[1].hp - result.tanks[1].hp > 24);
+    assert.equal(result.airstrike.used, true);
+  }
 });

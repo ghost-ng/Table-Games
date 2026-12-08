@@ -1,3 +1,8 @@
+import { structureCollapseFrame } from '../../../utils/artillery-collapse';
+import {GuidedMissileOverlay} from './GuidedMissileOverlay';
+import {OffscreenProjectiles} from './OffscreenProjectiles';
+import {shotIndicatorPoints} from '../../../utils/artillery-offscreen';
+import { obstacleDamageMarks, materialDebris } from '../../../engines/artillery-materials';
 import { shotDisplayFrame, moonVisualFrame } from '../../../utils/artillery-animation';
 import { OVERVIEW_ZOOM, CAMERA_STEP, clampCamera, zoomCamera, sceneryTerrain } from './ArtilleryCamera';
 import React, { useEffect, useRef, useState } from 'react';
@@ -233,7 +238,15 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       ctx.shadowColor = neon ? '#00eeff' : p.glow; ctx.shadowBlur = neon ? 0 : retro || realistic ? 0 : 4; ctx.stroke(); ctx.shadowBlur = 0;
 
       // Shared silhouettes are also the engine's collision polygons. Materials stay clipped inside.
-      (state.obstacles ?? []).filter(obstacle => obstacle.hp > 0).forEach(obstacle => {
+      (state.obstacles ?? []).filter(obstacle => obstacle.hp > 0).flatMap(obstacle => {
+        const collapse = structureCollapseFrame(obstacle.kind === 'bridge' || obstacle.kind === 'tower' ? shot : undefined, progress, obstacle.id, propsRef.current.reducedMotion);
+        const entries = [{ obstacle, collapse, opacity: collapse.opacity }];
+        if (collapse.rubbleOpacity > 0 && (obstacle.kind === 'bridge' || obstacle.kind === 'tower')) {
+          const height = Math.max(8, Math.min(84, Math.round(obstacle.height * .35)));
+          entries.push({ obstacle: { ...obstacle, kind: 'rubble', material: obstacle.material ?? 'metal', supports: undefined, y: obstacle.y + obstacle.height - height, height, hp: 30, maxHp: 30 }, collapse: structureCollapseFrame(undefined, 0, obstacle.id), opacity: collapse.rubbleOpacity });
+        }
+        return entries;
+      }).forEach(({ obstacle, collapse, opacity }) => {
         const { width, height } = obstacle;
         const kind = obstacle.kind ?? 'rock';
         const material = neon ? { ...MATERIALS[scenery], light: arcade.light, stone: arcade.stone, dark: arcade.ink, accent: arcade.accent, window: arcade.window, leaf: arcade.leaf, leafDark: arcade.deep } : retro ? { ...MATERIALS[scenery], light: retroLight, stone: '#777799', dark: '#222244', accent: '#aaaaff', leaf: '#00aa55', leafDark: '#005533', bark: '#aa5500', window: '#ffff55' } : MATERIALS[scenery];
@@ -243,6 +256,8 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         const grain = (i: number) => noise(salt + i * 97 + 1000);
         const health = clamp(obstacle.hp / Math.max(1, obstacle.maxHp), 0, 1);
         ctx.save(); ctx.translate(obstacle.x - width / 2, obstacle.y);
+        ctx.globalAlpha *= opacity;
+        ctx.translate(width / 2, height * (1 + collapse.drop)); ctx.rotate(collapse.rotation); ctx.scale(1, collapse.scaleY); ctx.translate(-width / 2, -height);
         const silhouette = () => {
           ctx.beginPath(); outline.forEach((point, i) => { if (i) ctx.lineTo(point.x * width, point.y * height); else ctx.moveTo(point.x * width, point.y * height); }); ctx.closePath();
         };
@@ -286,6 +301,25 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.strokeStyle = material.bark; ctx.lineWidth = 2;
           ctx.beginPath(); ctx.moveTo(width * 0.5, height * 0.85); ctx.lineTo(width * 0.46, height * 0.58); ctx.moveTo(width * 0.5, height * 0.75); ctx.lineTo(width * 0.27, height * 0.64); ctx.moveTo(width * 0.5, height * 0.69); ctx.lineTo(width * 0.73, height * 0.55); ctx.stroke();
           for (let i = 0; i < 35; i++) { ctx.fillStyle = i % 3 === 0 ? material.accent + '70' : material.leafDark + '70'; ctx.fillRect(grain(i) * width, grain(i + 40) * height * 0.76, 1.8, 1); }
+        } else if (kind === 'bridge' || kind === 'tower') {
+          ctx.fillStyle = '#566e7c'; ctx.fillRect(0, 0, width, height);
+          ctx.strokeStyle = '#c3d4d9'; ctx.lineWidth = 2;
+          for (let girder = 0; girder < 6; girder++) {
+            const y = height * girder / 6;
+            ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+          }
+          ctx.strokeStyle = '#273b48'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(width, height); ctx.moveTo(width, 0); ctx.lineTo(0, height); ctx.stroke();
+          ctx.fillStyle = '#f3c779';
+          for (const support of obstacle.supports ?? []) {
+            ctx.fillRect((support.x + support.width / 2) * width - 1, support.y * height, 2, 3);
+            if (support.hp < support.maxHp) {
+              ctx.strokeStyle = '#e99c75'; ctx.lineWidth = 2;
+              ctx.beginPath(); ctx.moveTo(support.x * width, (support.y + .12) * height);
+              ctx.lineTo((support.x + support.width * .7) * width, (support.y + .2) * height);
+              ctx.lineTo((support.x + support.width * .3) * width, (support.y + .25) * height); ctx.stroke();
+            }
+          }
         } else if (kind === 'wreckage') {
           ctx.fillStyle = neon ? arcade.ink : '#303a40'; ctx.fillRect(0, 0, width, height);
           polygon([[0,.7],[.4,.42],[.66,.57],[1,.77],[.96,.92],[.1,.91]], neon ? '#9acbd6' : '#829096');
@@ -297,9 +331,10 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.fillStyle = material.dark; ctx.fillRect(0, 0, width, height);
           for (let block = 0; block < 18; block++) {
             const x = grain(block) * width, y = grain(block + 30) * height;
-            const bw = 5 + grain(block + 50) * 10, bh = 3 + grain(block + 70) * 4;
+            const fragment = materialDebris({ ...obstacle, kind }, 3 + grain(block + 50) * 5);
+            const bw = fragment.width, bh = fragment.height;
             ctx.save(); ctx.translate(x, y); ctx.rotate((grain(block + 90) - 0.5) * 0.7);
-            ctx.fillStyle = block % 3 === 0 ? material.light : material.stone; ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
+            ctx.fillStyle = block % 3 === 0 ? material.light : fragment.color; ctx.fillRect(-bw / 2, -bh / 2, bw, bh);
             ctx.fillStyle = material.light + '70'; ctx.fillRect(-bw / 2, -bh / 2, bw, 1); ctx.restore();
           }
         } else if (kind === 'house') {
@@ -368,11 +403,10 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.strokeStyle = material.dark + 'bb'; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(width * 0.63, height * 0.33); ctx.lineTo(width * 0.5, height * 0.49); ctx.lineTo(width * 0.56, height * 0.66); ctx.lineTo(width * 0.43, height * 0.76); ctx.stroke();
         }
-        if (health < 0.99) {
-          ctx.strokeStyle = '#081423'; ctx.lineWidth = 1.5 + (1 - health) * 2;
-          ctx.beginPath(); ctx.moveTo(width * 0.44, 0); ctx.lineTo(width * 0.53, height * 0.22); ctx.lineTo(width * 0.38, height * 0.42); ctx.lineTo(width * 0.57, height * 0.63);
-          if (health < 0.5) { ctx.lineTo(width * 0.43, height); ctx.moveTo(width * 0.38, height * 0.42); ctx.lineTo(0, height * 0.51); }
-          ctx.stroke();
+        for (const mark of obstacleDamageMarks({ ...obstacle, kind })) {
+          ctx.strokeStyle = mark.style === 'splinter' ? '#352516' : mark.style === 'bend' ? '#d3e5e7' : '#15202e';
+          ctx.lineWidth = mark.width + (1-health);
+          ctx.beginPath(); mark.points.forEach((point,index) => index === 0 ? ctx.moveTo(point.x*width,point.y*height) : ctx.lineTo(point.x*width,point.y*height)); ctx.stroke();
         }
         ctx.restore();
         silhouette(); ctx.strokeStyle = neon ? arcade.ink : retro ? '#000022' : material.dark + 'b0'; ctx.lineWidth = neon || retro ? 1.5 : 0.8; ctx.stroke();
@@ -381,7 +415,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       });
 
       const active = state.tanks[state.current];
-      if (selectedWeapon !== 'airstrike' && selectedWeapon !== 'hellfire' && active && active.hp > 0 && !shotInFlight && !disabled && state.phase === 'aim') {
+      if (selectedWeapon !== 'airstrike' && selectedWeapon !== 'hellfire' && selectedWeapon !== 'guided' && active && active.hp > 0 && !shotInFlight && !disabled && state.phase === 'aim') {
         const radians = angle * Math.PI / 180;
         // Only the opening fraction of a second is shown; landing still requires judgment.
         for (let step = 1; step <= (extendedGuide ? 11 : 7); step++) {
@@ -553,6 +587,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         const {shot, progress} = displayFrame;
         const weapon = shot.weapon ?? 'shell';
         const effects = {
+          guided:{core:'#e4f8ff',glow:'#91efff',edge:'#5da2bc'},
           shell: { core: '#fff6d9', glow: '#ffc46b', edge: '#ff7470' },
           burst: { core: '#f4edff', glow: '#c7a2ff', edge: '#9863d9' },
           quake: { core: '#f4e4ae', glow: '#d4b47c', edge: '#9c7957' },
@@ -631,7 +666,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
             const textWidth = ctx.measureText(remaining).width, labelY = head.y - r * 2 - 3 / cssScale;
             ctx.fillStyle = '#15221ce6'; ctx.fillRect(head.x - textWidth / 2 - 2 / cssScale, labelY - 11 / cssScale, textWidth + 4 / cssScale, 12 / cssScale);
             ctx.fillStyle = '#f6e8b4'; ctx.fillText(remaining, head.x, labelY); ctx.restore();
-          } else if (weapon === 'airstrike' || weapon === 'hellfire') {
+          } else if (weapon === 'airstrike' || weapon === 'hellfire' || weapon === 'guided') {
             const previous = path[Math.max(0, at - 1)];
             ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(Math.atan2(head.y - previous.y, head.x - previous.x));
             ctx.shadowBlur = propsRef.current.reducedMotion ? 0 : 5;
@@ -794,17 +829,19 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
   useEffect(() => { cancelGesture(); }, [props.disabled, actorKey, props.selectedWeapon]);
   useEffect(() => { cancelGesture(); updateCamera(1, 0, 0); setPanMode(false); }, [props.state.round, props.state.scene?.seed]);
   const dodgeDescription = boardEvasionFrame(props.state, props.shot, props.progress, props.reducedMotion).description;
-  useEffect(() => { if (props.targeting) { cancelGesture(); setPanMode(false); } }, [props.targeting]);
+  useEffect(() => { if (props.targeting || props.selectedWeapon==='guided') { cancelGesture(); setPanMode(false); } }, [props.targeting,props.selectedWeapon]);
   const empDescription = props.empStatus && props.empStatus.remainingTurns > 0 ? props.state.tanks.filter(tank => tank.hp > 0 && props.empStatus!.disabledIds.includes(tank.id)).map(tank => tank.name).join(', ') : '';
   const controlStyle: React.CSSProperties = { width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, border: '1px solid #7193a5', borderRadius: 7, background: '#102538', color: '#e7f8ff', fontSize: 18, fontWeight: 700, cursor: 'pointer', touchAction: 'manipulation' };
   return <div style={{ position: 'relative', width: '100%' }}>
     <canvas ref={canvasRef} role="img" aria-label={`Scorch battlefield, ${props.scenery} landscape. Round ${props.state.round}. ${dodgeDescription} ${props.drone ? 'Drone flyover active. ' : ''} ${props.airDefenseIntercept ? props.airDefenseIntercept.phase === 'incoming' ? 'Air defense interceptor incoming.' : 'Drone falling.' : ''} ${empDescription ? `EMP disabled: ${empDescription}, ${props.state.tanks.filter(t => props.empStatus!.disabledIds.includes(t.id)).map(t => `${t.name}: ${t.empTurns ?? props.empStatus!.remainingTurns} turns remaining`).join("; ")}. ` : ''} ${props.state.tanks.map(t => `${t.name}: ${t.hp > 0 ? `${t.hp} health` : 'out'}`).join('. ')}. Cover: ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'building').length} buildings, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'rubble').length} rubble piles, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'house').length} houses, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'wreckage').length} wreckage pieces. Use the angle and power controls to aim.`}
-    style={{ display: 'block', width: '100%', aspectRatio: '1000 / 560', borderRadius: 14, touchAction: panMode || !props.disabled ? 'none' : 'auto', cursor: panMode ? 'grab' : props.disabled ? 'default' : props.targeting ? launchCursor(props.styleMode) : props.selectedWeapon === 'hellfire' ? 'default' : 'crosshair' }}
-    onPointerDown={event => { if (event.button !== 0 || !event.isPrimary) return; if (panMode && cameraRef.current.zoom > OVERVIEW_ZOOM + 1e-8) { cancelGesture(); panDrag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, cameraX: cameraRef.current.x, cameraY: cameraRef.current.y }; event.currentTarget.setPointerCapture(event.pointerId); return; } if (!canInteract || event.button !== 0 || dragging.current) return; dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); const candidate = !props.targeting && hitsActiveTank(event); tankTap.current = { x: event.clientX, y: event.clientY, time: Date.now(), actor: actorKey, candidate, moved: false, pointer: event.pointerId }; if (!candidate) { lastTankTap.current = null; aim(event); } }}
-    onPointerMove={event => { const pan = panDrag.current; if (pan && pan.pointer === event.pointerId) { const rect = event.currentTarget.getBoundingClientRect(); const zoom = cameraRef.current.zoom; updateCamera(zoom, pan.cameraX - (event.clientX - pan.x) / rect.width * W / zoom, pan.cameraY - (event.clientY - pan.y) / rect.height * H / zoom); return; } if (!dragging.current || !canInteract || tankTap.current?.pointer !== event.pointerId) return; const tap = tankTap.current; if (tap && event.pointerId === tap.pointer && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) { tap.moved = true; lastTankTap.current = null; } if (!tap?.candidate) aim(event); }}
-    onPointerUp={event => { if (panDrag.current?.pointer === event.pointerId) { cancelGesture(); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); return; } const tap = tankTap.current; if (!tap || tap.pointer !== event.pointerId) return; if (canInteract && !tap.moved && tap.candidate && tap.actor === actorKey && Date.now() - tap.time <= 350 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 8 && hitsActiveTank(event)) { const previous = lastTankTap.current; if (previous && previous.actor === actorKey && Date.now() - previous.time <= 350 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 18) { lastTankTap.current = null; props.onTankDoubleTap?.(); } else lastTankTap.current = { x: event.clientX, y: event.clientY, time: Date.now(), actor: actorKey }; } else { lastTankTap.current = null; if (canInteract && !tap.candidate && !tap.moved && tap.actor === actorKey && Date.now() - tap.time <= 500 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 8 && props.selectedWeapon === 'hellfire') { const { x, y } = worldPoint(event); if (x >= 0 && x <= W && y >= 0 && y <= H) props.onTarget?.({ x, y }); } } dragging.current = false; tankTap.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
+    style={{ display: 'block', width: '100%', aspectRatio: '1000 / 560', borderRadius: 14, touchAction: !!props.onGuidance || panMode || !props.disabled ? 'none' : 'auto', cursor: panMode ? 'grab' : props.onGuidance ? 'crosshair' : props.disabled ? 'default' : props.targeting ? launchCursor(props.styleMode) : props.selectedWeapon === 'hellfire' ? 'default' : 'crosshair' }}
+    onPointerDown={event => { if(!panMode && props.onGuidance && props.selectedWeapon==='guided' && event.button===0){event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);props.onGuidance(worldPoint(event));return;} if (event.button !== 0 || !event.isPrimary) return; if (panMode && cameraRef.current.zoom > OVERVIEW_ZOOM + 1e-8) { cancelGesture(); panDrag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, cameraX: cameraRef.current.x, cameraY: cameraRef.current.y }; event.currentTarget.setPointerCapture(event.pointerId); return; } if (!canInteract || event.button !== 0 || dragging.current) return; dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); const candidate = !props.targeting && hitsActiveTank(event); tankTap.current = { x: event.clientX, y: event.clientY, time: Date.now(), actor: actorKey, candidate, moved: false, pointer: event.pointerId }; if (!candidate) { lastTankTap.current = null; aim(event); } }}
+    onPointerMove={event => { if(!panMode && props.onGuidance && props.selectedWeapon==='guided'){props.onGuidance(worldPoint(event));return;} const pan = panDrag.current; if (pan && pan.pointer === event.pointerId) { const rect = event.currentTarget.getBoundingClientRect(); const zoom = cameraRef.current.zoom; updateCamera(zoom, pan.cameraX - (event.clientX - pan.x) / rect.width * W / zoom, pan.cameraY - (event.clientY - pan.y) / rect.height * H / zoom); return; } if (!dragging.current || !canInteract || tankTap.current?.pointer !== event.pointerId) return; const tap = tankTap.current; if (tap && event.pointerId === tap.pointer && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) { tap.moved = true; lastTankTap.current = null; } if (!tap?.candidate) aim(event); }}
+    onPointerUp={event => { if(!panMode && props.onGuidance && props.selectedWeapon==='guided'){props.onGuidance(worldPoint(event));if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);return;} if (panDrag.current?.pointer === event.pointerId) { cancelGesture(); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); return; } const tap = tankTap.current; if (!tap || tap.pointer !== event.pointerId) return; if (canInteract && !tap.moved && tap.candidate && tap.actor === actorKey && Date.now() - tap.time <= 350 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 8 && hitsActiveTank(event)) { const previous = lastTankTap.current; if (previous && previous.actor === actorKey && Date.now() - previous.time <= 350 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 18) { lastTankTap.current = null; props.onTankDoubleTap?.(); } else lastTankTap.current = { x: event.clientX, y: event.clientY, time: Date.now(), actor: actorKey }; } else { lastTankTap.current = null; if (canInteract && !tap.candidate && !tap.moved && tap.actor === actorKey && Date.now() - tap.time <= 500 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 8 && props.selectedWeapon === 'hellfire') { const { x, y } = worldPoint(event); if (x >= 0 && x <= W && y >= 0 && y <= H) props.onTarget?.({ x, y }); } } dragging.current = false; tankTap.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     onPointerCancel={cancelGesture} onLostPointerCapture={() => { if (dragging.current || panDrag.current) cancelGesture(); }}
   />
+    <GuidedMissileOverlay guided={props.guided} bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}} retro={props.styleMode==='retro'}/>
+    <OffscreenProjectiles bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}} points={props.guided?.phase==='flight'?[{id:'guided-live',x:props.guided.x,y:props.guided.y,label:'Guided Missile',color:'#91efff'}]:shotIndicatorPoints(props.shot,props.progress)}/>
     <div role="group" aria-label="Battlefield view" style={{ position: 'absolute', top: props.viewControlsOffset?.top ?? 8, left: props.viewControlsOffset?.left ?? 8, display: 'flex', gap: 3, alignItems: 'center', zIndex: 5 }}>
       <button type="button" aria-label="Zoom out" disabled={camera.zoom <= OVERVIEW_ZOOM + 1e-8} onClick={() => changeZoom(-CAMERA_STEP)} style={{ ...controlStyle, opacity: camera.zoom <= OVERVIEW_ZOOM + 1e-8 ? 0.45 : 1 }}>−</button>
       <button type="button" aria-label="Zoom in" disabled={camera.zoom >= 2.5} onClick={() => changeZoom(CAMERA_STEP)} style={{ ...controlStyle, opacity: camera.zoom >= 2.5 ? 0.45 : 1 }}>+</button>

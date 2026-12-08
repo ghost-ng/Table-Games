@@ -1,3 +1,4 @@
+import type { ArtilleryMaterial, StructureSupport } from '../../../engines/artillery-materials';
 import { createShotPlayback } from '../../../utils/artillery-animation';
 export type BoardTank = {
   id: string | number;
@@ -11,11 +12,13 @@ export type BoardTank = {
   team?: number;
 };
 
-export type BoardObstacle = { id: string | number; kind?: 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble' | 'house' | 'wreckage'; houseStyle?: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number };
-export type BoardShot = { moon?: {x:number;y:number}; evasions?: { tankId: number; from: { x: number; y: number }; to: { x: number; y: number }; pathIndex: number; triggerIndex: number; triggerProgress: number }[]; weapon?: 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire' | 'grenade'; fuseDurationMs?: number; droneOrigin?: { x: number; y: number }; target?: { x: number; y: number }; guidanceEndIndex?: number; splitPoint?: { x: number; y: number }; splitIndex?: number; burrowStartIndex?: number; burrowStart?: { x: number; y: number }; path: { x: number; y: number }[]; paths?: { x: number; y: number }[][]; explosions: { x: number; y: number; radius: number }[]; shockwaves?: { x: number; y: number; radius: number }[]; bounces?: { x: number; y: number }[]; message?: string };
+export type BoardObstacle = { id: string | number; material?: ArtilleryMaterial; supports?: StructureSupport[]; shedLevel?: number; kind?: 'bridge' | 'tower' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble' | 'house' | 'wreckage'; houseStyle?: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number };
+export type BoardShot = { collapses?: (string | number)[]; moon?: {x:number;y:number}; evasions?: { tankId: number; from: { x: number; y: number }; to: { x: number; y: number }; pathIndex: number; triggerIndex: number; triggerProgress: number }[]; weapon?: 'guided' | 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire' | 'grenade'; fuseDurationMs?: number; droneOrigin?: { x: number; y: number }; target?: { x: number; y: number }; guidanceEndIndex?: number; splitPoint?: { x: number; y: number }; splitIndex?: number; burrowStartIndex?: number; burrowStart?: { x: number; y: number }; path: { x: number; y: number }[]; paths?: { x: number; y: number }[][]; explosions: { x: number; y: number; radius: number }[]; shockwaves?: { x: number; y: number; radius: number }[]; bounces?: { x: number; y: number }[]; message?: string };
 
 export type ArtilleryBoardProps = {
   state: { terrain: number[]; tanks: BoardTank[]; current: number; wind: number; round: number; revision: number; turn: number; phase: 'aim' | 'over'; winner: unknown; teamMode?: boolean; obstacles?: BoardObstacle[]; scene?: { seed: number } };
+  guided?: {x:number;y:number;heading:number;phase:'ready'|'countdown'|'flight';countdown?:number};
+  onGuidance?: (point:{x:number;y:number})=>void;
   selectedWeapon?: NonNullable<BoardShot['weapon']>;
   extendedGuide?: boolean;
   droneDirection?: 1 | -1;

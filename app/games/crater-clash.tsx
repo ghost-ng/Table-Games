@@ -1,3 +1,4 @@
+import {useGuidedMissile} from '../../src/components/games/artillery/useGuidedMissile';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextProps } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -219,6 +220,8 @@ export default function CraterClashScreen() {
     const frame = useRef<number | null>(null);
     const empVisualTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const locked = useRef(false);
+    const guidedCancel=useRef<()=>void>(()=>{});
+    const botGuidedPlan=useRef<Aim|undefined>(undefined);
     const latest = useRef<Game | null>(null);
     latest.current = game;
     const compact = isLandscape;
@@ -233,14 +236,14 @@ export default function CraterClashScreen() {
     const activePlayerInk = "#092238"; // All tank colors are light pastels; dark ink preserves contrast.
     const active = !!game && game.phase === 'aim' && !!current?.human && !animating && !help && !settings && !shieldRequest && !defenseRequest && !interceptionBlocking && (!interceptionRunning||interception.current?.actor===current?.id) && (!game.empWindow || empRemaining > 0);
     useEffect(() => { setPayloadPickerOpen(false); }, [game?.current, game?.round, game?.phase, help, settings]);
-    const aimEnabled=active&&weapon!=='airstrike'&&weapon!=='hellfire';
+    const aimEnabled=active&&weapon!=='airstrike'&&weapon!=='hellfire'&&weapon!=='guided';
     const inputMode = useRef({ active, weapon });
     inputMode.current = { active, weapon };
     const canTarget=!!game&&active&&hasArtilleryWeapon(game,weapon);
 
-    const payloadLabel=(w:Aim['weapon'])=>current?.empTurns && (w==='airstrike'||w==='hellfire') ? `${ARTILLERY_WEAPONS[w].name} · EMP locked` : game?.rules.practice?`${ARTILLERY_WEAPONS[w].name} ∞`:w==='airstrike'?(game?.airstrike.used?'Airstrike 0':game?.airstrike.unlocked?'Airstrike 1':'Airstrike · locked'):`${ARTILLERY_WEAPONS[w].name} ${w==='shell'?'∞':current?.ammo[w]??0}`;
+    const payloadLabel=(w:Aim['weapon'])=>current?.empTurns && (w==='airstrike'||w==='hellfire'||w==='guided') ? `${ARTILLERY_WEAPONS[w].name} · EMP locked` : game?.rules.practice?`${ARTILLERY_WEAPONS[w].name} ∞`:w==='airstrike'?(game?.airstrike.used?'Airstrike 0':game?.airstrike.unlocked?'Airstrike 1':'Airstrike · locked'):`${ARTILLERY_WEAPONS[w].name} ${w==='shell'?'∞':current?.ammo[w]??0}`;
 
-    const payloadAmount = (w: Aim['weapon']) => current?.empTurns && (w === 'airstrike' || w === 'hellfire') ? 'EMP' : game?.rules.practice || w === 'shell' ? '∞' : w === 'airstrike' ? game?.airstrike.used ? '0' : game?.airstrike.unlocked ? '1' : 'LOCKED' : String(current?.ammo[w] ?? 0);
+    const payloadAmount = (w: Aim['weapon']) => current?.empTurns && (w === 'airstrike' || w === 'hellfire' || w === 'guided') ? 'EMP' : game?.rules.practice || w === 'shell' ? '∞' : w === 'airstrike' ? game?.airstrike.used ? '0' : game?.airstrike.unlocked ? '1' : 'LOCKED' : String(current?.ammo[w] ?? 0);
     const ammoBadge = (w: Aim['weapon'], selected = false) => <View style={{ minWidth: 28, paddingHorizontal: 6, paddingVertical: 3, borderRadius: 7, backgroundColor: payloadAmount(w) === 'EMP' ? '#69E6FF' : selected ? activePlayerInk : activePlayerColor }}><Copy style={{ fontSize: 13, lineHeight: 18, fontWeight: '900', color: payloadAmount(w) === 'EMP' ? '#092238' : selected ? activePlayerColor : activePlayerInk }}>{payloadAmount(w)}</Copy></View>;
     const [droneElapsed, setDroneElapsed] = useState(0);
     const [droneActive, setDroneActive] = useState(false);
@@ -340,6 +343,7 @@ export default function CraterClashScreen() {
     const setHumanAngle = (value: number) => rememberAim({ angle: value });
     const setHumanPower = (value: number) => rememberAim({ power: value });
     const cancel = useCallback(() => {
+        guidedCancel.current();botGuidedPlan.current=undefined;
         interception.current=null;queuedWreckage.current=null;setInterceptionRunning(false);setInterceptionBlocking(false);setAirDefenseIntercept(undefined);
         cancelLaunch(true);
         setShieldBreakNotice([]); previousShields.current = null;
@@ -376,7 +380,7 @@ export default function CraterClashScreen() {
         if (frame.current !== null)
             cancelAnimationFrame(frame.current);
     }, []);
-    const fire = useCallback((aim: Aim) => {
+    const fire = useCallback((aim: Aim, completedFlight=false) => {
         const state = latest.current;
         if (!state || locked.current || state.phase !== 'aim'||(interception.current&&aim.weapon!=='hellfire')||interception.current?.released||interception.current?.hit||queuedWreckage.current)
             return;
@@ -398,7 +402,7 @@ export default function CraterClashScreen() {
             const result = fireArtilleryShot(state, aim, state.revision, { now });
             if(aim.weapon==='hellfire'&&interception.current&&interception.current.actor===state.tanks[state.current].id&&interception.current.round===state.round){interception.current.released=true;setInterceptionBlocking(true);}
             const playback = createShotPlayback(result.shot);
-            feedbackRef.current.play('fire', aim.weapon);
+            if(!completedFlight)feedbackRef.current.play('fire', aim.weapon);
             setMessage(result.shot.message);
             if (state.tanks[state.current].human) {
                 const tank = state.tanks[state.current];
@@ -407,7 +411,7 @@ export default function CraterClashScreen() {
             setAngle(aim.angle);
             setPower(aim.power);
             setShot(result.shot);
-            setProgress(0);
+            setProgress(completedFlight?.8:0);
             setAnimating(true);
             const finish = () => {
                 const now = Date.now();
@@ -444,7 +448,7 @@ export default function CraterClashScreen() {
             const tick = (time: number) => {
                 if (start === undefined)
                     start = time;
-                const p = playback.progressAt(time - start);
+                const p = completedFlight ? .8+.2*Math.min(1,(time-start)/940) : playback.progressAt(time - start);
                 setProgress(p);
                 if(aim.weapon==='airstrike'){
                     const burstFrame=shotDisplayFrame(result.shot,p);
@@ -462,6 +466,15 @@ export default function CraterClashScreen() {
             setMessage(error instanceof Error ? error.message : 'That shot is unavailable.');
         }
     }, [reducedMotion, startDronePass]);
+    const guided=useGuidedMissile({state:game,selected:weapon==='guided',paused:help||settings,getState:()=>latest.current,
+        onStart:()=>{locked.current=true;setAnimating(true);setShot(undefined);},
+        onCancel:()=>{locked.current=false;setAnimating(false);},
+        onState:state=>{latest.current=state;setGame(state);},
+        onFinish:aim=>{locked.current=false;fire(aim,true);},
+        onCue:cue=>feedbackRef.current.play(cue,'guided')});
+    guidedCancel.current=guided.cancel;
+    useEffect(()=>{if(weapon==='guided'&&botGuidedPlan.current&&!animating){const aim=botGuidedPlan.current;botGuidedPlan.current=undefined;guided.begin(aim);}},[weapon,animating,guided.begin]);
+    const guidedView=guided.visual??(weapon==='guided'&&current&&canTarget?{x:current.x,y:current.y-43,heading:-Math.PI/2,phase:'ready' as const}:undefined);
     useEffect(() => { cancelLaunch(true); }, [weapon, game?.revision, game?.current, game?.round, game?.phase, cancelLaunch]);
     useEffect(() => {
         if ((help || settings) && !animating && empVisualTimer.current !== null) {
@@ -546,6 +559,7 @@ export default function CraterClashScreen() {
                     latest.current = next; setGame(next);
                 }
                 const aim = chooseArtilleryShot(next, difficulty);
+                if(aim.weapon==='guided'){botGuidedPlan.current=aim;setWeapon('guided');return;}
                 if (aim.weapon === 'hellfire') {
                     botDronePlan.current = { aim, release: artilleryDroneReleaseTime(next, aim), revision: next.revision, round: next.round, actor: next.tanks[next.current].id };
                     startDronePass();
@@ -802,12 +816,12 @@ export default function CraterClashScreen() {
             <View style={{ flex: 1 }}><Button title="New match" onPress={setup}/></View>
             </> : <>
             <View style={{ flex: 1 }}>
-            <FireButton onPress={() => { feedbackRef.current.unlock(); if (weapon === 'hellfire') armHellfire(); else fire({ angle, power, weapon }); }} disabled={!canFire} reducedMotion={reducedMotion}/>
+            <FireButton onPress={() => { feedbackRef.current.unlock(); if (weapon === 'hellfire') armHellfire(); else if(weapon==='guided')guided.begin(); else fire({ angle, power, weapon }); }} disabled={!canFire} reducedMotion={reducedMotion}/>
             </View>
 
             </>}</View> : undefined;
     const battleIndicators = game ? <Copy testID="battle-indicators" accessibilityLabel={`Round ${game.round}${game.rules.practice ? ', Practice mode' : ''}`} style={{ fontSize: landscapeControls ? 10 : 12, lineHeight: landscapeControls ? 14 : 18 }}>{game.rules.practice ? landscapeControls ? 'P · ' : 'Practice · ' : ''}R{game.round}</Copy> : null;
-    const landscapeNotice = current?.empTurns ? `EMP · ${current.empTurns} turns` : weapon === 'hellfire' ? launchCountdown !== undefined ? `Launch in ${launchCountdown}` : hellfireArmed ? 'Tap target to fire' : 'FIRE to launch' : weapon === 'airstrike' ? 'Random strike' : '';
+    const landscapeNotice = current?.empTurns ? `EMP · ${current.empTurns} turns` : weapon === 'guided' ? 'Move pointer to steer' : weapon === 'hellfire' ? launchCountdown !== undefined ? `Launch in ${launchCountdown}` : hellfireArmed ? 'Tap target to fire' : 'FIRE to launch' : weapon === 'airstrike' ? 'Random strike' : '';
     const battleHud = game ? landscapeControls ? <View style={{ gap: 0 }}>
         <Copy numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, fontWeight: '700' }}>{game.phase === 'over' ? 'Round complete' : `${current?.name} · ${animating ? 'in flight' : `HP ${current?.hp}`}`}</Copy>
         {battleIndicators}
@@ -818,7 +832,7 @@ export default function CraterClashScreen() {
     </View> : <View style={{ flexShrink: 0 }}><View style={{ flexDirection: 'row', alignItems: 'center', height: landscapeControls ? 18 : 28, gap: 4 }}>
         <Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' }}>{game.phase === 'over' ? (game.matchOver ? `${matchWinnerName} wins` : 'Round complete') : `${current?.name} · ${interceptionBlocking?'drone intercepted':animating ? 'in flight' : game.empWindow ? 'extra shot' : `HP ${current?.hp}`}`}</Copy>
         {landscapeControls ? null : battleIndicators}
-    </View>{landscapeControls ? battleIndicators : null}<Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ height: landscapeControls ? 18 : 24, fontSize: landscapeControls ? 11 : 12, lineHeight: landscapeControls ? 16 : 22, paddingHorizontal: 5, borderRadius: 5, backgroundColor: current?.empTurns ? '#69E6FF' : 'transparent', fontWeight: '900', color: current?.empTurns ? '#092238' : theme.colors.primary }}>{current?.empTurns ? `EMP · ${current.empTurns} TURN${current.empTurns === 1 ? '' : 'S'} — air weapons locked` : game.empWindow && !animating ? `EMP ${empRemaining.toFixed(1)}s${launchCountdown !== undefined ? ` · Hellfire in ${launchCountdown}` : hellfireArmed ? ' · Drone armed' : ''}` : weapon === 'hellfire' ? launchCountdown !== undefined ? `Hellfire in ${launchCountdown}` : hellfireArmed ? 'Tap target to release missile' : flyoverEnded ? 'Flyover ended · FIRE for another pass' : 'Press FIRE to start the flyover' : game.airstrike.unlocked && !game.airstrike.used ? 'Airstrike ready' : landscapeControls ? `${ARTILLERY_WEAPONS[weapon].name} · ${Math.round(angle)}° · ${Math.round(power)}%` : ' '}</Copy></View> : null;
+    </View>{landscapeControls ? battleIndicators : null}<Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ height: landscapeControls ? 18 : 24, fontSize: landscapeControls ? 11 : 12, lineHeight: landscapeControls ? 16 : 22, paddingHorizontal: 5, borderRadius: 5, backgroundColor: current?.empTurns ? '#69E6FF' : 'transparent', fontWeight: '900', color: current?.empTurns ? '#092238' : theme.colors.primary }}>{current?.empTurns ? `EMP · ${current.empTurns} TURN${current.empTurns === 1 ? '' : 'S'} — air weapons locked` : game.empWindow && !animating ? `EMP ${empRemaining.toFixed(1)}s${launchCountdown !== undefined ? ` · Hellfire in ${launchCountdown}` : hellfireArmed ? ' · Drone armed' : ''}` : weapon === 'guided' ? 'Move pointer to steer' : weapon === 'hellfire' ? launchCountdown !== undefined ? `Hellfire in ${launchCountdown}` : hellfireArmed ? 'Tap target to release missile' : flyoverEnded ? 'Flyover ended · FIRE for another pass' : 'Press FIRE to start the flyover' : game.airstrike.unlocked && !game.airstrike.used ? 'Airstrike ready' : landscapeControls ? `${ARTILLERY_WEAPONS[weapon].name} · ${Math.round(angle)}° · ${Math.round(power)}%` : ' '}</Copy></View> : null;
     const targetRevision = game?.revision;
     const markHellfire = (target: { x: number; y: number }) => {
         if (pendingLaunch.current?.phase !== 'armed') return;
@@ -829,7 +843,7 @@ export default function CraterClashScreen() {
         if (pendingLaunch.current?.phase === 'armed') releaseHellfire();
     };
     const battlefield = game ? <View style={{ width: landscapeBoardWidth, height: landscapeBoardWidth * 560 / 1000, alignSelf: 'center' }}>
-        <ArtilleryBoard droneDirection={(droneLaunchState.current?.tanks[droneLaunchState.current.current].x ?? 0) < 500 ? 1 : -1} shieldFailure={{ ids: shieldBreakNotice, progress: shieldFade }} viewControlsOffset={{ top: (game.rules.turnSeconds && game.phase !== 'over' ? 58 : 8) - (arenaSize.height - landscapeBoardWidth * 560 / 1000) / 2, left: 8 - (arenaSize.width - landscapeBoardWidth) / 2 }} state={game} empStatus={game.tanks.some(t => t.empTurns > 0 && t.hp > 0) ? { disabledIds: game.tanks.filter(t => t.empTurns > 0 && t.hp > 0).map(t => t.id), remainingTurns: Math.max(...game.tanks.map(t => t.empTurns)) } : undefined} onTankDoubleTap={requestShield} selectedWeapon={weapon} targeting={hellfireArmed && droneActive && !interceptionBlocking} extendedGuide={practice} drone={drone} airDefenseIntercept={airDefenseIntercept} target={hellfireTarget} countdown={launchCountdown} onTarget={markHellfire} angle={angle} power={power} shot={shot} progress={progress} styleMode={styleMode} scenery={scenery} onAim={(a, p) => {
+        <ArtilleryBoard guided={guidedView} onGuidance={weapon==='guided'&&current?.human?guided.steer:undefined} droneDirection={(droneLaunchState.current?.tanks[droneLaunchState.current.current].x ?? 0) < 500 ? 1 : -1} shieldFailure={{ ids: shieldBreakNotice, progress: shieldFade }} viewControlsOffset={{ top: (game.rules.turnSeconds && game.phase !== 'over' ? 58 : 8) - (arenaSize.height - landscapeBoardWidth * 560 / 1000) / 2, left: 8 - (arenaSize.width - landscapeBoardWidth) / 2 }} state={game} empStatus={game.tanks.some(t => t.empTurns > 0 && t.hp > 0) ? { disabledIds: game.tanks.filter(t => t.empTurns > 0 && t.hp > 0).map(t => t.id), remainingTurns: Math.max(...game.tanks.map(t => t.empTurns)) } : undefined} onTankDoubleTap={requestShield} selectedWeapon={weapon} targeting={hellfireArmed && droneActive && !interceptionBlocking} extendedGuide={practice} drone={drone} airDefenseIntercept={airDefenseIntercept} target={hellfireTarget} countdown={launchCountdown} onTarget={markHellfire} angle={angle} power={power} shot={shot} progress={progress} styleMode={styleMode} scenery={scenery} onAim={(a, p) => {
             if (aimEnabled) {
                 rememberAim({ angle: Math.round(a), power: Math.round(p) });
             }
@@ -845,10 +859,10 @@ export default function CraterClashScreen() {
             </View>)}</View> : null;
     const shotMessage = game ? <Copy accessibilityLiveRegion="polite" style={{ fontSize: 14 }}>{animating ? 'Shot in flight…' : !current?.human && game.phase === 'aim' ? `${current?.name} is aiming…` : message}</Copy> : null;
     // A sibling of the board: adjusting controls never reaches canvas pan/aim gestures.
-    const aimOverlay = game && game.phase === 'aim' && aimExpanded && weapon !== 'hellfire' && weapon !== 'airstrike' ? <View testID="aim-overlay" style={{ position: 'absolute', bottom: 8, right: 8, left: compact ? undefined : 8, width: compact ? 208 : undefined, maxWidth: compact ? undefined : 420, alignSelf: 'center', padding: 8, borderRadius: 12, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: theme.colors.surfaceRaised, zIndex: 10, flexDirection: compact ? 'row' : 'column', gap: 4 }}>
+    const aimOverlay = game && game.phase === 'aim' && aimExpanded && weapon !== 'hellfire' && weapon !== 'airstrike' && weapon !== 'guided' ? <View testID="aim-overlay" style={{ position: 'absolute', bottom: 8, right: 8, left: compact ? undefined : 8, width: compact ? 208 : undefined, maxWidth: compact ? undefined : 420, alignSelf: 'center', padding: 8, borderRadius: 12, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: theme.colors.surfaceRaised, zIndex: 10, flexDirection: compact ? 'row' : 'column', gap: 4 }}>
         {compact ? <><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Angle" value={angle} min={5} max={175} unit="°" onChange={setHumanAngle} disabled={!aimEnabled} onInteractionChange={setControlDragging}/><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Power" value={power} min={10} max={100} unit="%" onChange={setHumanPower} disabled={!aimEnabled} onInteractionChange={setControlDragging}/></> : <><Dial dense onInteractionChange={setControlDragging} label="Angle" value={angle} min={5} max={175} onChange={setHumanAngle} disabled={!aimEnabled}/><Dial dense onInteractionChange={setControlDragging} label="Power" value={power} min={10} max={100} onChange={setHumanPower} disabled={!aimEnabled}/></>}
     </View> : null;
-    const aimButton = <Pressable accessibilityRole="button" accessibilityLabel={aimExpanded ? 'Hide aim controls' : 'Show aim controls'} accessibilityState={{ expanded: aimExpanded, disabled: weapon === 'hellfire' || weapon === 'airstrike' }} disabled={weapon === 'hellfire' || weapon === 'airstrike'} onPress={() => setAimExpanded(value => !value)} style={{ width: 44, height: 44, borderRadius: 8, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: aimExpanded ? activePlayerColor : activePlayerColor+'22', alignItems: 'center', justifyContent: 'center', opacity: 1 }}><Copy style={{ fontSize: 13, fontWeight: '700', color: aimExpanded ? activePlayerInk : theme.colors.text }}>Aim</Copy></Pressable>;
+    const aimButton = <Pressable accessibilityRole="button" accessibilityLabel={aimExpanded ? 'Hide aim controls' : 'Show aim controls'} accessibilityState={{ expanded: aimExpanded, disabled: weapon === 'hellfire' || weapon === 'airstrike' || weapon === 'guided' }} disabled={weapon === 'hellfire' || weapon === 'airstrike' || weapon === 'guided'} onPress={() => setAimExpanded(value => !value)} style={{ width: 44, height: 44, borderRadius: 8, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: aimExpanded ? activePlayerColor : activePlayerColor+'22', alignItems: 'center', justifyContent: 'center', opacity: 1 }}><Copy style={{ fontSize: 13, fontWeight: '700', color: aimExpanded ? activePlayerInk : theme.colors.text }}>Aim</Copy></Pressable>;
     const battleControls = game && game.phase !== 'over' ? landscapeControls ? <View style={{ gap: 2, flexShrink: 0 }}>
         <View style={{ flexDirection: 'row', gap: 4 }}><Copy style={{ width: 44, fontSize: 10, lineHeight: 14 }}>Fuel {Math.round(current?.fuel ?? 0)}</Copy><Copy style={{ width: 44, fontSize: 10, lineHeight: 14 }}>Move {Math.max(0, 40 - game.movementUsed)}</Copy></View>
         <View style={{ flexDirection: 'row', gap: 4 }}>{payloadButton}{aimButton}</View>
@@ -858,7 +872,7 @@ export default function CraterClashScreen() {
     </View> : <View style={{ gap: 4, flexShrink: 0 }}>
 
 
-        <View><Copy numberOfLines={1} style={{ height: 18, fontSize: 12, lineHeight: 18 }}>{ARTILLERY_WEAPONS[weapon].name} · {weapon !== 'hellfire' && weapon !== 'airstrike' ? `${Math.round(angle)}° · ${Math.round(power)}% · ` : ''}Fuel {Math.round(current?.fuel ?? 0)} · Move {Math.max(0, 40 - game.movementUsed)} left</Copy><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}><View style={{ flexDirection: 'row', gap: 4, flexShrink: 0 }}>{payloadButton}{aimButton}{defenseButton}</View>{movementControls}<View style={{ flex: 1, minWidth: 56, maxWidth: compact ? undefined : 120 }}>{battleActions}</View></View></View>
+        <View><Copy numberOfLines={1} style={{ height: 18, fontSize: 12, lineHeight: 18 }}>{ARTILLERY_WEAPONS[weapon].name} · {weapon !== 'hellfire' && weapon !== 'airstrike' && weapon !== 'guided' ? `${Math.round(angle)}° · ${Math.round(power)}% · ` : ''}Fuel {Math.round(current?.fuel ?? 0)} · Move {Math.max(0, 40 - game.movementUsed)} left</Copy><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}><View style={{ flexDirection: 'row', gap: 4, flexShrink: 0 }}>{payloadButton}{aimButton}{defenseButton}</View>{movementControls}<View style={{ flex: 1, minWidth: 56, maxWidth: compact ? undefined : 120 }}>{battleActions}</View></View></View>
     </View> : <View style={{ flexShrink: 0 }}>{battleActions}</View>;
     const payloadDialog = <Modal visible={payloadPickerOpen && !!game && !help && !settings} transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={() => setPayloadPickerOpen(false)}><View style={{ flex: 1, padding: 16, backgroundColor: '#081222BB', alignItems: 'center', justifyContent: 'center' }}><View accessibilityViewIsModal {...(Platform.OS === 'web' ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'payload-picker-title' } : {})} style={{ width: '100%', maxWidth: 560, maxHeight: Math.max(180, height - 32), padding: 12, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceRaised }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Copy nativeID="payload-picker-title" accessibilityRole="header" style={{ flex: 1, fontSize: 20, fontWeight: '800' }}>Choose payload</Copy><Button title="Close" onPress={() => setPayloadPickerOpen(false)} variant="ghost" size="sm"/></View><ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 4 }}>{ARTILLERY_WEAPON_ORDER.map(w => {
         const selected = weapon === w, unavailable = !active || interceptionRunning || !game || !hasArtilleryWeapon(game, w), color = selected ? activePlayerInk : theme.colors.text;
@@ -907,7 +921,7 @@ export default function CraterClashScreen() {
         <Copy>Last team standing wins in Teams; last tank standing wins in Free-for-all. At 80 turns, the side with more total health wins; tied health is a draw. Take turns, carve craters, and use the landscape to your advantage.</Copy>{[
                 ['1 · Aim your arc', 'Drag anywhere on the battlefield, or adjust Angle and Power. 0° points right, 90° points straight up, and 180° points left. Controls allow 5–175°. More power sends your shot farther. Each tank remembers its angle and power. Returning turns and successful movement make small settling adjustments; blocked moves, shields, and menus leave your aim unchanged.'],
                 ['2 · Read the wind', 'The windsock shows the direction and strength of the breeze. Wind holds steady for two to four completed turns before changing, and stays fixed while you aim or fire. Your aim guide is a starting direction, so watch each shot and adjust.'],
-                ['3 · Choose your impact', 'Standard shells are unlimited. Burst spreads three shots; Ricochet can bounce once or twice off terrain, but direct hits on tanks or cover detonate immediately; Quake sends a ground shock through tanks and cover within 150 units while leaving a smaller 45-unit crater at impact; Heavy hits harder; EMP deals damage and disrupts air weapons without digging terrain or breaking cover. Active shields block EMP damage and disable effects entirely. An unshielded enemy hit by EMP loses Airstrike and Hellfire for its next two turns. Electrical currents persist around the tank and its badge counts down remaining turns; normal payloads and movement still work. Shields block both EMP damage and disruption. One airstrike is shared by all tanks each round. It unlocks late, drops two successive bursts of three missiles at random positions, and does not use angle or power. Once anyone uses it, it is gone for everyone until the next round. Bunker Buster drills deep at a slight angle through cover and soil before a visible underground blast; Shell Shock splits overhead into five falling bomblets. Hellfire uses timed release: select it and press FIRE for the full-screen 3–2–1 countdown. The drone then flies in from your side of the battlefield. When the drone has cleared cover, click or tap once to launch at that point. The themed target cursor appears during the flyover. No preliminary target mark is needed. It dives toward the clicked point with limited steering, then commits to its path: early releases can hit cover and late releases can miss. Grenade has three rounds and a five-second fuse. Air defense has one charge per round and secretly protects you for four completed turns, activated from Defenses without ending your turn. Crab walk has one charge per round: arm it for one automatic dodge when an incoming impact threatens within 90 units. It moves up to 40 units using fuel, and cover, craters, and slopes can block escape. Crab walk is limited to one use per round, including Practice mode. Shield also has one charge per round in all modes. Practice mode allows unlimited Air defense activations. If an enemy defense is active when the drone enters, an interceptor hits it after 2.4 seconds and it falls into destructible wreckage. Release Hellfire before interception or lose the missile and your turn. A missile already released continues to its target. Menus pause the interception. Ammo is normally spent on release; an intercepted unreleased drone also costs its Hellfire. The drone continues until it exits. Toggle Hellfire off or change payload to disarm. If the pass ends unused, press FIRE for another countdown. The ordinary turn timer pauses during the countdown but resumes during the flyover. In Practice mode every payload is unlimited and Airstrike is available from the start. Normal special ammo refills each round. Check the counts beside each weapon.'],
+                ['3 · Choose your impact', 'Standard shells are unlimited. Burst spreads three shots; Ricochet can bounce once or twice off terrain, but direct hits on tanks or cover detonate immediately; Quake sends a ground shock through tanks and cover within 150 units while leaving a smaller 45-unit crater at impact; Heavy hits harder; EMP deals damage and disrupts air weapons and guided missiles without digging terrain or breaking cover. Active shields block EMP damage and disable effects entirely. An unshielded enemy hit by EMP loses Airstrike, Hellfire and Guided Missile for its next two turns. Electrical currents persist around the tank and its badge counts down remaining turns; normal payloads and movement still work. Shields block both EMP damage and disruption. One airstrike is shared by all tanks each round. It unlocks late, drops two successive bursts of three missiles at random positions, and does not use angle or power. Once anyone uses it, it is gone for everyone until the next round. Bunker Buster drills deep at a slight angle through cover and soil before a visible underground blast; Shell Shock splits overhead into five falling bomblets. Hellfire uses timed release: select it and press FIRE for the full-screen 3–2–1 countdown. The drone then flies in from your side of the battlefield. When the drone has cleared cover, click or tap once to launch at that point. The themed target cursor appears during the flyover. No preliminary target mark is needed. It dives toward the clicked point with limited steering, then commits to its path: early releases can hit cover and late releases can miss. Guided Missile has two rounds: it rises from the tank, counts down locally, then follows your pointer or touch drag with gradual turns. EMP disables it. Grenade has three rounds and a five-second fuse. Air defense has one charge per round and secretly protects you for four completed turns, activated from Defenses without ending your turn. Crab walk has one charge per round: arm it for one automatic dodge when an incoming impact threatens within 90 units. It moves up to 40 units using fuel, and cover, craters, and slopes can block escape. Crab walk is limited to one use per round, including Practice mode. Shield also has one charge per round in all modes. Practice mode allows unlimited Air defense activations. If an enemy defense is active when the drone enters, an interceptor hits it after 2.4 seconds and it falls into destructible wreckage. Release Hellfire before interception or lose the missile and your turn. A missile already released continues to its target. Menus pause the interception. Ammo is normally spent on release; an intercepted unreleased drone also costs its Hellfire. The drone continues until it exits. Toggle Hellfire off or change payload to disarm. If the pass ends unused, press FIRE for another countdown. The ordinary turn timer pauses during the countdown but resumes during the flyover. In Practice mode every payload is unlimited and Airstrike is available from the start. Normal special ammo refills each round. Check the counts beside each weapon.'],
                 ['4 · Protect your crew', 'Tanks start each round with 150 HP. Use the Shield button by movement, or double-tap your active tank, then confirm SHIELDS UP?? before firing. It loses 10 energy each completed turn in addition to damage taken, lasting at most five turns, and completely blocks EMP; it expires sooner if its energy is depleted. The shield flickers out when it expires or breaks. Terrain can still collapse beneath you. Falling into a crater can hurt.'],
                 ['5 · Keep the match moving', 'At turn 80, the team with the most total health wins (or the healthiest tank in Free-for-all). A tie is a draw. Next round creates fresh terrain and keeps your win totals.'],
                 ['Build your battlefield', 'Scene generator controls hills, roughness, and maximum wind. Trees, mountain outcrops, buildings, eight smaller house styles, boulders, and rocks provide destructible cover matched to your world. The exact terrain and cover placement are a surprise, revealed when the match launches. Each launch and next round makes fresh terrain with your chosen settings.'],

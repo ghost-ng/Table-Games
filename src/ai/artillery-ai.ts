@@ -20,7 +20,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
       if (tank.id !== actor.id && !friendly && after.hp > 0 && after.empTurns > tank.empTurns) {
         const hellfire = state.rules.practice || tank.ammo.hellfire > 0;
         const airstrike = state.rules.practice || (state.airstrike.unlocked && !state.airstrike.used && tank.ammo.airstrike > 0);
-        value += (hellfire ? 20 : 0) + (airstrike ? 8 : 0);
+        value += (hellfire ? 20 : 0) + (airstrike ? 8 : 0) + (state.rules.practice || tank.ammo.guided > 0 ? 14 : 0);
       }
       value += benefit * (tank.id === actor.id ? -2 : friendly ? 0 : 1);
     }
@@ -60,7 +60,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
   // Each payload gets its own coarse search and local refinement: rolling, bouncing,
   // splitting, and drilling shots need different launch angles from a standard shell.
   for (const weapon of ARTILLERY_WEAPON_ORDER) {
-    if (weapon === 'hellfire' || weapon === 'airstrike' || !hasArtilleryWeapon(state, weapon)) continue;
+    if (weapon === 'hellfire' || weapon === 'airstrike' || weapon === 'guided' || !hasArtilleryWeapon(state, weapon)) continue;
     if (weapon !== 'shell' && !exploreSpecials) continue;
     let local = { ...best, weapon }, localScore = weapon === 'shell' ? shellScore : -Infinity;
     if (weapon !== 'shell') {
@@ -86,6 +86,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
     const candidate: ArtilleryAim = { angle: 90, power: 50, weapon: 'airstrike' }, value = score(candidate);
     if (value > bestScore) { best = candidate; bestScore = value; }
   }
+  if(supportTurn && hasArtilleryWeapon(state,'guided'))for(const enemy of state.tanks){if(enemy.hp<=0||enemy.id===actor.id||state.teamMode&&enemy.team===actor.team)continue;const candidate:ArtilleryAim={weapon:'guided',angle:90,power:50,target:{x:enemy.x,y:enemy.y}},value=score(candidate);if(value>bestScore){best=candidate;bestScore=value;}}
   if (supportTurn && hasArtilleryWeapon(state, 'hellfire')) for (const enemy of state.tanks) {
     if (enemy.hp <= 0 || enemy.id === actor.id || (state.teamMode && enemy.team === actor.team)) continue;
     for (const elapsed of [0, 3, 5, 7, 9, 11]) {
@@ -95,7 +96,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
   }
   const jitter = () => { const n = rng(); if (!Number.isFinite(n) || n < 0 || n >= 1) throw new Error('Invalid random source.'); return n * 2 - 1; };
   const error = difficulty === 'easy' ? 12 : difficulty === 'normal' ? 6 : 0.35;
-  if (best.weapon === 'hellfire' && best.target) {
+  if ((best.weapon === 'hellfire' || best.weapon === 'guided') && best.target) {
     const error = difficulty === 'easy' ? 55 : difficulty === 'normal' ? 24 : 3;
     return { ...best, target: { x: clamp(best.target.x + jitter() * error, 0, 1000), y: clamp(best.target.y + jitter() * error * .5, 0, 560) } };
   }
@@ -151,7 +152,7 @@ export function chooseArtilleryDefenses(state: ArtilleryState): ('shield' | 'air
   const choices: ('shield' | 'air' | 'crab')[] = [];
   if (shouldActivateArtilleryAirDefense(state)) choices.push('air');
   const nearby = enemies.filter(t => Math.abs(t.x - actor.x) < 450);
-  const powerfulThreat = nearby.some(t => state.rules.practice || t.ammo.heavy > 0 || t.ammo.emp > 0 || t.ammo.quake > 0);
+  const powerfulThreat = nearby.some(t => state.rules.practice || t.ammo.heavy > 0 || t.ammo.emp > 0 || t.ammo.quake > 0 || t.empTurns===0 && t.ammo.guided>0);
   const shieldNeeded = actor.hp <= 90 || powerfulThreat || nearby.length >= 2;
   if (!actor.shield && actor.shieldCharges > 0 && shieldNeeded) choices.push('shield');
   // Don't consume the one dodge when there is no fuel or no legal escape from cover/a crater.

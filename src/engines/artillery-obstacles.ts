@@ -1,7 +1,9 @@
-export type ArtilleryObstacleKind = 'wreckage' | 'house' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble';
+import { structureOutline } from './artillery-materials';
+export type ArtilleryObstacleKind = 'bridge' | 'tower' | 'wreckage' | 'house' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble';
 export interface ObstaclePoint { x: number; y: number }
 export interface ObstacleGeometry { kind?: ArtilleryObstacleKind; x: number; y: number; width: number; height: number }
 const outlines: Record<ArtilleryObstacleKind, readonly ObstaclePoint[]> = {
+  bridge: structureOutline('bridge'), tower: structureOutline('tower'),
   wreckage: [[0,1],[0.08,0.5],[0.28,0.45],[0.4,0],[0.62,0.14],[0.74,0.52],[0.94,0.6],[1,1]].map(([x,y])=>({x,y})),
   house: [[0,1],[0,0.38],[0.5,0],[1,0.38],[1,1]].map(([x,y]) => ({x,y})),
   rubble: [[0,1],[0.08,0.6],[0.23,0.3],[0.34,0.53],[0.49,0],[0.61,0.38],[0.76,0.2],[0.89,0.65],[1,1]].map(([x,y]) => ({x,y})),
@@ -30,4 +32,14 @@ export function obstacleContains(obstacle: ObstacleGeometry, x: number, y: numbe
     if ((a.y > py) !== (b.y > py) && px < (b.x - a.x) * (py - a.y) / (b.y - a.y) + a.x) inside = !inside;
   }
   return inside;
+}
+
+
+/** Earliest swept intersection with a concave obstacle, including narrow roof/rock tips. */
+export function obstacleSegmentContact(obstacle:ObstacleGeometry,from:ObstaclePoint,to:ObstaclePoint):ObstaclePoint|null {
+ if(obstacleContains(obstacle,from.x,from.y))return {...from};
+ const points=obstacleOutline(obstacle.kind).map(p=>({x:obstacle.x-obstacle.width/2+p.x*obstacle.width,y:obstacle.y+p.y*obstacle.height}));
+ const dx=to.x-from.x,dy=to.y-from.y;let nearest=Infinity;
+ for(let i=0;i<points.length;i++){const p=points[i],q=points[(i+1)%points.length],ex=q.x-p.x,ey=q.y-p.y,den=dx*ey-dy*ex;if(Math.abs(den)<1e-12)continue;const t=((p.x-from.x)*ey-(p.y-from.y)*ex)/den,u=((p.x-from.x)*dy-(p.y-from.y)*dx)/den;if(t>=0&&t<=1&&u>=0&&u<=1)nearest=Math.min(nearest,t);}
+ return Number.isFinite(nearest)?{x:from.x+dx*nearest,y:from.y+dy*nearest}:null;
 }

@@ -34,9 +34,9 @@ test('seeded mixed cover includes every kind, stays separated and fills requeste
     assert.equal(state.obstacles.length, 6, `seed ${seed}, players ${players}, teamMode ${teamMode}`);
     assert.equal(new Set(state.obstacles.map(o => o.kind)).size, 6);
     for (const obstacle of state.obstacles) {
-      assert.ok(obstacle.width >= 18 && obstacle.width <= 110 && obstacle.height >= 18 && obstacle.height <= (obstacle.kind === 'building' ? 240 : 140));
-      assert.ok(state.tanks.every(tank => Math.abs(tank.x - obstacle.x) >= obstacle.width / 2 + 45));
-      assert.ok(state.obstacles.every(other => other.id === obstacle.id || Math.abs(other.x - obstacle.x) >= (other.width + obstacle.width) / 2 + 8));
+      assert.ok(obstacle.width >= 18 && obstacle.width <= 110 && obstacle.height >= 18 && obstacle.height <= (obstacle.kind === 'building' ? 240 : 140), JSON.stringify(obstacle));
+      assert.ok(state.tanks.every(tank => Math.abs(tank.x - obstacle.x) + 1e-8 >= obstacle.width / 2 + 45));
+      assert.ok(state.obstacles.every(other => other.id === obstacle.id || Math.abs(other.x - obstacle.x) + 1e-8 >= (other.width + obstacle.width) / 2 + 8));
     }
   }
   for (let count = 0; count <= 6; count++) {
@@ -82,7 +82,7 @@ test('all densities through sixteen fill exactly without overlap for every suppo
       assert.equal(state.obstacles.length, count, JSON.stringify(options));
       for (const obstacle of state.obstacles) {
         assert.ok([obstacle.x,obstacle.y,obstacle.width,obstacle.height].every(Number.isFinite));
-        assert.ok(obstacle.width >= 18 && obstacle.height >= 18 && obstacle.height <= (obstacle.kind === 'building' ? 240 : 140));
+        assert.ok(obstacle.width >= 18 && obstacle.height >= 18 && obstacle.height <= (obstacle.kind === 'building' ? 240 : 140), JSON.stringify(obstacle));
         assert.ok(obstacle.x - obstacle.width / 2 >= 8 - 1e-8 && obstacle.x + obstacle.width / 2 <= 992 + 1e-8);
         assert.ok(state.tanks.every(tank => Math.abs(tank.x - obstacle.x) + 1e-8 >= obstacle.width / 2 + 45));
         assert.ok(state.obstacles.every(other => other.id === obstacle.id || Math.abs(other.x - obstacle.x) + 1e-8 >= (other.width + obstacle.width) / 2 + (count > 6 ? 4 : 8)));
@@ -109,12 +109,12 @@ test('seeded size classes produce visibly small and large cover in sparse and de
 test('seeded houses use all eight styles and remain much smaller than tall buildings', () => {
   const variants=new Set<number>(); let tallestBuilding=0;
   for(let seed=1;seed<=200;seed++) {
-    const state=createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:6}});
+    const state=createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:8}});
     const house=state.obstacles.find(o=>o.kind==='house')!; assert.ok(house);
     assert.ok(Number.isInteger(house.houseStyle)&&house.houseStyle!>=0&&house.houseStyle!<8); variants.add(house.houseStyle!);
     assert.ok(house.width>=18&&house.width<=46);assert.ok(house.height>=18&&house.height<=56);
     tallestBuilding=Math.max(tallestBuilding,...state.obstacles.filter(o=>o.kind==='building').map(o=>o.height));
-    assert.deepEqual(state,createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:6}}));
+    assert.deepEqual(state,createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:8}}));
   }
   assert.equal(variants.size,8);assert.ok(tallestBuilding>56*2);
 });

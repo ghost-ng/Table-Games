@@ -13,7 +13,7 @@ export function createShotPlayback(shot: BoardShot): {flightMs:number;durationMs
   }
   const burrowing = shot.weapon === 'bunker' && !!shot.burrowStart && shot.burrowStartIndex !== undefined;
   const samples = burrowing ? shot.burrowStartIndex! : Math.max(shot.path.length - 1, ...(shot.paths ?? []).map(path => path.length - 1));
-  const flightMs = shot.weapon === 'grenade' ? (shot.fuseDurationMs ?? 5000) : Math.max(1, samples) * 14;
+  const flightMs = shot.weapon === 'grenade' ? (shot.fuseDurationMs ?? 5000) : Math.max(1, samples) * (shot.weapon==='guided'?1000/120:14);
   const flightEnd = burrowing ? .42 : shot.weapon === 'bunker' ? .73 : shot.weapon === 'emp' ? .55 : .78;
   const phases = [{ ms: flightMs, end: flightEnd }];
   if (burrowing) phases.push({ ms: 868, end: .73 });

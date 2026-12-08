@@ -19,6 +19,8 @@ export default function PayloadIcon({ weapon, color }: {
         case 'shellshock':
             drawing = <>{shell('parent', 9, 1, 6, 7)}{line('splitL', 10, 9, 8, 145)}{line('splitR', 14, 9, 8, 35)}{[2, 7, 12, 17, 22].map((x, i) => shell(`child${i}`, x - 1, 15 + (i % 2) * 3, 3, 5))}</>;
             break;
+        case 'guided':
+            drawing=<>{shell('body',9,2,6,16)}{line('finL',8,12,7,120)}{line('finR',15,12,7,60)}<View style={{position:'absolute',left:9,top:20,width:6,height:3,backgroundColor:color,opacity:.5}}/></>;break;
         case 'hellfire':
             drawing = <>{line('wing', 1, 5, 22, 0, 3)}{line('body', 11, 1, 9, 90, 3)}{line('tail', 6, 2, 11, 0)}{line('lockL', 4, 16, 5, 0)}{line('lockR', 16, 16, 5, 0)}<View style={{ position: 'absolute', left: 9, top: 13, width: 7, height: 7, borderRadius: 4, borderWidth: 2, borderColor: color }}/>{line('lockB', 12, 20, 4, 90)}</>;
             break;

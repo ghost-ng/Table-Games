@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseArtilleryShot, chooseArtilleryMove, shouldActivateArtilleryAirDefense, artilleryDroneReleaseTime } from './artillery-ai';
-import { createArtilleryGame, traceShot, getArtilleryDronePosition, activateArtilleryAirDefense, hasArtilleryWeapon, ARTILLERY_START_HEALTH, moveArtilleryTank, fireArtilleryShot } from '../engines/artillery';
+import { chooseArtilleryShot, chooseArtilleryMove, shouldActivateArtilleryAirDefense, artilleryDroneReleaseTime, chooseArtilleryDefenses } from './artillery-ai';
+import { createArtilleryGame, traceShot, getArtilleryDronePosition, activateArtilleryAirDefense, activateArtilleryCrabWalk, activateShield, hasArtilleryWeapon, ARTILLERY_START_HEALTH, moveArtilleryTank, fireArtilleryShot } from '../engines/artillery';
 test('AI returns legal reproducible shots and preserves its input', () => {
   const state = createArtilleryGame({ teamMode: false, scene: { obstacles: 0 }, players: 2, humanCount: 0, rng: () => 0.5 }), before = JSON.stringify(state);
   state.tanks[0].ammo = { grenade: 0, burst: 0, quake: 0, heavy: 0, drill: 0, emp: 0, ricochet: 0, bunker: 0, shellshock: 0, hellfire: 0, airstrike: 0 };
@@ -165,4 +165,54 @@ test('available airstrike is useful to bots and its three missiles deal stronger
     assert.ok(state.tanks[1].hp - result.tanks[1].hp > 24);
     assert.equal(result.airstrike.used, true);
   }
+});
+
+
+test('every ground payload has a useful independently aimed tactical opportunity', () => {
+  const cases = [ ['grenade', 180, false], ['burst', 180, false], ['quake', 260, false], ['heavy', 180, false], ['emp', 180, false], ['ricochet', 180, false], ['bunker', 260, true], ['shellshock', 180, false] ] as const;
+  for (const [weapon, x, cover] of cases) {
+    const state = createArtilleryGame({ players: 2, humanCount: 0, teamMode: false, scene: { seed: 1, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+    state.tanks[1].x = x;
+    for (const w of Object.keys(state.tanks[0].ammo) as (keyof typeof state.tanks[0]['ammo'])[]) state.tanks[0].ammo[w] = w === weapon ? 2 : 0;
+    if (cover) state.obstacles = [{ id: 0, kind: 'building', x: (100+x)/2, y: 220, width: 35, height: 145, hp: 60, maxHp: 60 }];
+    const before = JSON.stringify(state), aim = chooseArtilleryShot(state, 'hard', () => .5);
+    assert.equal(aim.weapon, weapon); const result = fireArtilleryShot(state, aim).state;
+    assert.ok(result.tanks[1].hp < state.tanks[1].hp || result.obstacles.some((o,i) => o.hp < state.obstacles[i].hp || o.kind === 'rubble'), weapon);
+    assert.equal(JSON.stringify(state), before);
+    state.tanks[0].ammo[weapon] = 0; assert.equal(chooseArtilleryShot(state, 'hard', () => .5).weapon, 'shell');
+  }
+});
+
+test('defense planner uses shields for danger, reserves Crab Walk, and does not spend a firing turn', () => {
+  const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+  state.tanks[0].hp = 80;
+  assert.deepEqual(chooseArtilleryDefenses(state), ['air', 'shield']);
+  let prepared = state;
+  for (const defense of chooseArtilleryDefenses(state)) prepared = defense === 'air' ? activateArtilleryAirDefense(prepared) : activateShield(prepared);
+  assert.equal(prepared.current, state.current); assert.equal(prepared.turn, state.turn);
+  assert.deepEqual(chooseArtilleryDefenses(prepared), []);
+  prepared.tanks[0].shield = 0; prepared.tanks[0].shieldTurns = 0;
+  assert.deepEqual(chooseArtilleryDefenses(prepared), ['crab']);
+  const armed = activateArtilleryCrabWalk(prepared); assert.deepEqual(chooseArtilleryDefenses(armed), []);
+  assert.equal(armed.tanks[0].crabWalkCharges, 0); assert.equal(armed.turn, state.turn);
+});
+
+test('AI conserves Crab Walk without fuel, space, or a living enemy', () => {
+  for (const blocked of ['fuel','cover','crater','dead']) {
+    const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+    const actor = state.tanks[0]; actor.hp = 70; actor.shieldCharges = 0; actor.airDefenseCharges = 0;
+    if (blocked === 'fuel') actor.fuel = 0;
+    if (blocked === 'cover') state.obstacles = [-1,1].map((direction,id) => ({id,kind:'building',x:actor.x+direction*19,y:330,width:10,height:35,hp:60,maxHp:60}));
+    if (blocked === 'crater') { state.baselineTerrain.fill(300); state.terrain = state.terrain.map((h,i) => Math.abs(i*5-actor.x)<7?h:300); }
+    if (blocked === 'dead') state.tanks[1].hp = 0;
+    assert.deepEqual(chooseArtilleryDefenses(state), [], blocked);
+  }
+});
+
+test('last special ammunition is conserved when a standard shell can finish the target', () => {
+  const state = createArtilleryGame({players:2,humanCount:0,scene:{seed:1,hillHeight:0,roughness:0,obstacles:0,wind:0}});
+  state.tanks[1].x = 180; state.tanks[1].hp = 1;
+  for (const w of Object.keys(state.tanks[0].ammo) as (keyof typeof state.tanks[0]['ammo'])[]) state.tanks[0].ammo[w] = 1;
+  const aim = chooseArtilleryShot(state, 'hard', () => .5);
+  assert.equal(aim.weapon, 'shell'); assert.equal(fireArtilleryShot(state, aim).state.tanks[1].hp, 0);
 });

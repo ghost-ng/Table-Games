@@ -17,7 +17,7 @@ import { useArtilleryFeedback } from '../../src/components/games/artillery/useAr
 import { initialTankAim, setTankAim, nudgeTankAim, type TankAimMemory } from '../../src/components/games/artillery/aimMemory';
 import ArtilleryBoard from '../../src/components/games/artillery/ArtilleryBoard';
 import { ARTILLERY_DRONE_PASS_SECONDS, ARTILLERY_AIR_DEFENSE_INTERCEPT_MS, activateArtilleryAirDefense, activateArtilleryCrabWalk, getArtilleryAirDefense, resolveArtilleryDroneInterception, terrainHeight, createArtilleryGame, getArtilleryDronePosition, hasArtilleryWeapon, moveArtilleryTank, skipArtilleryTurn, generateArtilleryBotNames, fireArtilleryShot, activateShield, nextArtilleryRound, DEFAULT_ARTILLERY_SCENE, ARTILLERY_MIN_OBSTACLES, ARTILLERY_MAX_OBSTACLES, expireArtilleryEMPWindow, ARTILLERY_EMP_WINDOW_MS, ARTILLERY_START_HEALTH, ARTILLERY_WEAPON_ORDER, ARTILLERY_WEAPONS } from '../../src/engines/artillery';
-import { chooseArtilleryShot, chooseArtilleryMove, shouldActivateArtilleryAirDefense, artilleryDroneReleaseTime } from '../../src/ai/artillery-ai';
+import { chooseArtilleryShot, chooseArtilleryMove, chooseArtilleryDefenses, artilleryDroneReleaseTime } from '../../src/ai/artillery-ai';
 type Game = ReturnType<typeof createArtilleryGame>;
 type Aim = Parameters<typeof fireArtilleryShot>[1];
 type Shot = ReturnType<typeof fireArtilleryShot>['shot'];
@@ -530,15 +530,9 @@ export default function CraterClashScreen() {
                 latest.current = next;
                 if (next !== game)
                     setGame(next);
-                const bot = next.tanks[next.current];
-                if (bot.hp <= ARTILLERY_START_HEALTH * .6 && bot.shieldCharges > 0 && !bot.shield) {
-                    next = activateShield(next, next.revision);
-                    feedbackRef.current.play('shield');
-                    latest.current = next;
-                    setGame(next);
-                }
-                if (shouldActivateArtilleryAirDefense(next)) {
-                    next = activateArtilleryAirDefense(next, next.revision);
+                for (const defense of chooseArtilleryDefenses(next)) {
+                    next = defense === 'shield' ? activateShield(next, next.revision) : defense === 'air' ? activateArtilleryAirDefense(next, next.revision) : activateArtilleryCrabWalk(next, next.revision);
+                    if (defense === 'shield') feedbackRef.current.play('shield');
                     latest.current = next; setGame(next);
                 }
                 const aim = chooseArtilleryShot(next, difficulty);

@@ -1,5 +1,5 @@
 import { materialForObstacle, MATERIAL_PROFILES, createStructureSupports, damageStructureSupports, type ArtilleryMaterial, type StructureSupport } from './artillery-materials';
-import {createGuidedFlight,stepGuidedFlight,GUIDED_MAX_STEPS,type GuidedFlight} from './artillery-guided';
+import {createGuidedFlight,stepGuidedFlight,GUIDED_STEP,GUIDED_MAX_STEPS,type GuidedFlight} from './artillery-guided';
 import { obstacleContains, obstacleOutline, obstacleSegmentContact, type ArtilleryObstacleKind } from './artillery-obstacles';
 export type { ArtilleryObstacleKind } from './artillery-obstacles';
 export const ARTILLERY_WIDTH = 1000;
@@ -373,18 +373,26 @@ export function launchArtilleryGuidedFlight(state:ArtilleryState):GuidedFlight {
  const tank=state.tanks[state.current];return createGuidedFlight({x:tank.x,y:tank.y-43});
 }
 export function advanceArtilleryGuidedFlight(state:ArtilleryState,flight:GuidedFlight,target:ArtilleryPoint):GuidedFlight {
- return stepGuidedFlight(flight,target,(from,to)=>{
+ if(flight.done)return flight;
+ const next=stepGuidedFlight(flight,target,(from,to)=>{
   if(to.x<0||to.x>ARTILLERY_WIDTH)return null;
   let hit=tankContact(state,from,to,flight.steps<36?state.tanks[state.current].id:undefined);
   for(const obstacle of state.obstacles){if(obstacle.hp<=0)continue;const candidate=obstacleSegmentContact(obstacle,from,to);if(candidate&&(!hit||Math.hypot(candidate.x-from.x,candidate.y-from.y)<Math.hypot(hit.x-from.x,hit.y-from.y)))hit=candidate;}
   if(hit)return hit;
   const ground=terrainHeight(state.terrain,to.x);return to.y>=ground?{x:to.x,y:ground}:null;
  });
+ if(!next.done && getArtilleryAirDefense(state)){
+  const progress=Math.min(1,next.steps*GUIDED_STEP*1000/ARTILLERY_AIR_DEFENSE_INTERCEPT_MS);
+  const fromX=state.tanks[state.current].x<500?1040:-40;
+  next.interceptor={x:fromX+(next.x-fromX)*progress,y:480+(next.y-480)*progress};
+  if(progress>=1){next.done=true;next.intercepted=true;}
+ }
+ return next;
 }
 function traceGuided(state:ArtilleryState,aim:ArtilleryAim):ArtilleryShot {
  let flight=launchArtilleryGuidedFlight(state);
  while(!flight.done)flight=advanceArtilleryGuidedFlight(state,flight,aim.guidedTargets?.[flight.steps]??aim.guidedTargets?.at(-1)??aim.target!);
- return {weapon:'guided',path:flight.path,paths:[flight.path],explosions:flight.impact?[{...flight.impact,radius:30}]:[],damage:[],message:flight.impact?'Guided missile impact!':'Guided missile ran out of fuel.'};
+ return {weapon:'guided',path:flight.path,paths:[flight.path],explosions:flight.impact?[{...flight.impact,radius:30}]:[],damage:[],message:flight.intercepted?'Air defense intercepted the guided missile.':flight.impact?'Guided missile impact!':'Guided missile ran out of fuel.'};
 }
 /** One legal automatic dodge when a live guided missile enters a defender's detection radius. */
 export function reactToArtilleryGuidedFlight(state:ArtilleryState,flight:GuidedFlight):ArtilleryState {
@@ -833,6 +841,7 @@ export function nextArtilleryRound(state: ArtilleryState, _rng?: () => number): 
   if (state.matchOver) throw new Error('The match is complete. Start a new match.');
   if (state.phase !== 'over') throw new Error('Finish this round first.');
   const next = createArtilleryGame({ players: state.tanks.length, humanCount: state.tanks.filter(t => t.human).length, names: state.tanks.map(t => t.name), rules: state.rules, teamMode: state.teamMode, teams: state.tanks.map(t => t.team), scene: { ...state.scene, seed: (state.scene.seed + 7918) % 999999 + 1 } });
+  next.moonFallen = state.moonFallen; // Match-wide: only a new game resets the Easter egg.
   next.round = state.round + 1; next.windHoldTurns = windHoldFor(next.scene.seed, next.round, 0); next.revision = state.revision + 1; next.current = turnOrder(next)[(next.round - 1) % next.tanks.length];
   next.tanks.forEach((tank, i) => { tank.wins = state.tanks[i].wins; tank.human = state.tanks[i].human; });
   return next;

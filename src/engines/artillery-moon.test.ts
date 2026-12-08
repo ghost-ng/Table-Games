@@ -4,12 +4,15 @@ import {createArtilleryGame,fireArtilleryShot,traceShot,nextArtilleryRound} from
 import {createShotPlayback,moonVisualFrame,shotDisplayFrame} from '../utils/artillery-animation';
 const flat=()=>createArtilleryGame({players:2,humanCount:2,rules:{practice:true},scene:{seed:1,hillHeight:0,roughness:0,wind:0,obstacles:0}});
 const moonAim={angle:90,power:100,weapon:'shell' as const};
-test('exceptionally high shots knock down the moon once per round, damage tanks and leave rubble',()=>{
+test('exceptionally high shots knock down the moon once per game, damage tanks and leave rubble',()=>{
  const state=flat(),before=JSON.stringify(state),result=fireArtilleryShot(state,moonAim);
  assert.ok(result.shot.moon);assert.match(result.shot.message,/SHOOTING THE MOON/);assert.ok(result.state.moonFallen);
  assert.ok(result.state.tanks[0].hp<state.tanks[0].hp);assert.ok(result.state.obstacles.some(o=>o.kind==='rubble'&&o.hp>0&&o.width===105));
  assert.equal(JSON.stringify(state),before);assert.equal(traceShot(result.state,moonAim).moon,undefined);
- result.state.phase='over';assert.ok(!nextArtilleryRound(result.state).moonFallen);
+ result.state.phase='over';const next=nextArtilleryRound(result.state);assert.equal(next.moonFallen,true);
+ next.obstacles=[];next.wind=0;assert.equal(traceShot(next,moonAim).moon,undefined);
+ next.phase='over';const third=nextArtilleryRound(next);assert.equal(third.moonFallen,true);
+ const fresh=flat();assert.ok(!fresh.moonFallen);assert.ok(traceShot(fresh,moonAim).moon);
  assert.equal(traceShot(state,{...moonAim,power:60}).moon,undefined);
  state.tanks[0].human=false;assert.equal(traceShot(state,moonAim).moon,undefined);
 });

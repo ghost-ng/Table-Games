@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chooseArtilleryShot } from './artillery-ai';
+import { chooseArtilleryShot, shouldActivateArtilleryAirDefense } from './artillery-ai';
 import { createArtilleryGame, fireArtilleryShot, ARTILLERY_WEAPON_ORDER } from '../engines/artillery';
 function battlefield(){
  const state=createArtilleryGame({players:2,humanCount:0,scene:{seed:1,obstacles:0,hillHeight:0,roughness:0,wind:0}});
@@ -19,4 +19,11 @@ test('AI excludes guided missiles when EMP locked or ammunition is exhausted',()
   const state=battlefield();if(disabled==='emp')state.tanks[0].empTurns=2;else state.tanks[0].ammo.guided=0;
   assert.notEqual(chooseArtilleryShot(state,'hard',()=>.5).weapon,'guided');
  }
+});
+
+test('AI arms air defense against guided-only threats without reading concealed enemy defenses',()=>{
+ const state=battlefield();state.current=1;assert.equal(shouldActivateArtilleryAirDefense(state),true);
+ state.tanks[0].empTurns=2;assert.equal(shouldActivateArtilleryAirDefense(state),false);state.tanks[0].empTurns=0;
+ state.current=0;const aim=chooseArtilleryShot(state,'hard',()=>.5);state.tanks[1].airDefenseTurns=4;
+ assert.deepEqual(chooseArtilleryShot(state,'hard',()=>.5),aim);
 });

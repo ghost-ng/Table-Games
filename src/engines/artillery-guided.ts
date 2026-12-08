@@ -1,5 +1,5 @@
 export interface GuidedPoint {x:number;y:number}
-export interface GuidedFlight extends GuidedPoint {heading:number;steps:number;done:boolean;impact?:GuidedPoint;path:GuidedPoint[];targets:GuidedPoint[]}
+export interface GuidedFlight extends GuidedPoint {interceptor?:GuidedPoint;intercepted?:boolean;heading:number;steps:number;done:boolean;impact?:GuidedPoint;path:GuidedPoint[];targets:GuidedPoint[]}
 export const GUIDED_STEP=1/120,GUIDED_SPEED=250,GUIDED_TURN_RATE=1.6,GUIDED_MAX_STEPS=1200;
 export function createGuidedFlight(origin:GuidedPoint):GuidedFlight{return {...origin,heading:-Math.PI/2,steps:0,done:false,path:[{...origin}],targets:[]};}
 export function stepGuidedFlight(flight:GuidedFlight,target:GuidedPoint,contact:(from:GuidedPoint,to:GuidedPoint)=>GuidedPoint|null):GuidedFlight{

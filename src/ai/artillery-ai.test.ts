@@ -121,7 +121,8 @@ test('bots arm air defense against available enemy Hellfire, preserve shot, and 
   assert.equal(shouldActivateArtilleryAirDefense(defended), false);
   defended.tanks[0].airDefenseTurns = 0; assert.equal(shouldActivateArtilleryAirDefense(defended), false);
   state.tanks[1].empTurns = 2; assert.equal(shouldActivateArtilleryAirDefense(state), false);
-  state.tanks[1].empTurns = 0; state.tanks[1].ammo.hellfire = 0; assert.equal(shouldActivateArtilleryAirDefense(state), false);
+  state.tanks[1].empTurns = 0; state.tanks[1].ammo.hellfire = 0; assert.equal(shouldActivateArtilleryAirDefense(state), true);
+  state.tanks[1].ammo.guided = 0; assert.equal(shouldActivateArtilleryAirDefense(state), false);
   state.rules.practice = true; assert.equal(shouldActivateArtilleryAirDefense(state), true);
   state.tanks[1].hp = 0; assert.equal(shouldActivateArtilleryAirDefense(state), false);
 });

@@ -103,3 +103,31 @@ test('swept obstacle checks catch a narrow mountain tip between samples',async()
  const tip={kind:'mountain' as const,x:500,y:200,width:100,height:100};
  const hit=obstacleSegmentContact(tip,{x:497,y:200.01},{x:499.1,y:200.01});assert.ok(hit);assert.ok(hit.x>497&&hit.x<499);
 });
+
+test('air defense intercepts guided flight after its response window without blast damage',()=>{
+ const state=flat();state.tanks[1].airDefenseTurns=4;const before=JSON.stringify(state);let flight=launchArtilleryGuidedFlight(state);
+ for(let i=0;i<287;i++)flight=advanceArtilleryGuidedFlight(state,flight,{x:100,y:-1400});
+ assert.equal(flight.done,false);assert.ok(flight.interceptor);
+ flight=advanceArtilleryGuidedFlight(state,flight,{x:100,y:-1400});
+ assert.equal(flight.intercepted,true);assert.equal(flight.done,true);assert.equal(flight.impact,undefined);
+ const result=fireArtilleryShot(state,{...aim,guidedTargets:flight.targets});
+ assert.deepEqual(result.shot.path,flight.path);assert.equal(result.shot.explosions.length,0);assert.match(result.shot.message,/intercepted/i);
+ assert.deepEqual(result.state.tanks.map(t=>t.hp),state.tanks.map(t=>t.hp));assert.deepEqual(result.state.terrain,state.terrain);
+ assert.equal(result.state.tanks[0].ammo.guided,1);assert.equal(result.state.current,1);assert.equal(result.state.tanks[1].airDefenseTurns,3);assert.equal(JSON.stringify(state),before);
+});
+test('guided defense ignores expired, dead, own and allied protection',()=>{
+ for(const kind of ['expired','dead','own','ally']){
+  const state=flat();state.tanks[1].airDefenseTurns=4;
+  if(kind==='expired')state.tanks[1].airDefenseTurns=0;
+  if(kind==='dead')state.tanks[1].hp=0;
+  if(kind==='own'){state.tanks[1].airDefenseTurns=0;state.tanks[0].airDefenseTurns=4;}
+  if(kind==='ally'){state.teamMode=true;state.tanks[1].team=state.tanks[0].team;}
+  let flight=launchArtilleryGuidedFlight(state);for(let i=0;i<300;i++)flight=advanceArtilleryGuidedFlight(state,flight,{x:100,y:-1400});
+  assert.equal(flight.done,false,kind);assert.equal(flight.interceptor,undefined,kind);
+ }
+});
+test('guided impacts before air defense arrives still resolve normally',()=>{
+ const state=flat();state.tanks[1].airDefenseTurns=4;state.obstacles=[{id:0,kind:'building',x:100,y:300,width:50,height:20,hp:60,maxHp:60}];
+ let flight=launchArtilleryGuidedFlight(state);while(!flight.done)flight=advanceArtilleryGuidedFlight(state,flight,{x:100,y:-1400});
+ assert.ok(flight.impact);assert.ok(flight.steps<288);assert.equal(flight.intercepted,undefined);
+});

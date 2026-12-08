@@ -113,6 +113,6 @@ Bundled third-party fonts retain their own terms: [font copyright notices](publi
 
 The photographed U.S. quarter sprites retain their original Creative Commons terms and attribution in [asset notices](public/licenses/ASSET-NOTICES.md). That notice is included in the production PWA at `licenses/ASSET-NOTICES.md`; the project's proprietary restrictions do not apply to those source photographs or their adapted cutouts.
 
-Scorch Easter egg: an exceptionally high shot can trigger SHOOTING THE MOON once per round, bringing a cratered moon down for a damaging impact and a lasting debris pile.
+Scorch Easter egg: an exceptionally high shot can trigger SHOOTING THE MOON once per game (across all rounds), bringing a cratered moon down for a damaging impact and a lasting debris pile.
 
-Guided Missile carries two rounds (unlimited in Practice). A tank-top missile readies, counts down locally for three seconds, then rises straight up until post-launch mouse movement or touch dragging guides it at constant speed with limited turning. It detonates on contact and is disabled by EMP. Off-screen arrows track projectiles at the viewport edge without visible text labels, including when zoomed or panned.
+Guided Missile carries two rounds (unlimited in Practice). A tank-top missile readies, counts down locally for three seconds, then rises straight up until post-launch mouse movement or touch dragging guides it at constant speed with limited turning. It detonates on contact and is disabled by EMP. Active enemy Air Defense can intercept it after 2.4 seconds of flight, consuming the shot without ground damage; earlier impacts still count. Off-screen arrows track projectiles at the viewport edge without visible text labels, including when zoomed or panned.

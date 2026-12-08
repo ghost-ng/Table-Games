@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {advanceArtilleryGuidedFlight,launchArtilleryGuidedFlight,reactToArtilleryGuidedFlight,hasArtilleryWeapon,type ArtilleryAim,type ArtilleryState} from '../../../engines/artillery';
 import {GUIDED_STEP,type GuidedFlight,type GuidedPoint} from '../../../engines/artillery-guided';
-export type GuidedVisual={x:number;y:number;heading:number;phase:'ready'|'countdown'|'flight';countdown?:number;trail?:GuidedPoint[]};
+export type GuidedVisual={interceptor?:GuidedPoint;interceptProgress?:number;x:number;y:number;heading:number;phase:'ready'|'countdown'|'flight';countdown?:number;trail?:GuidedPoint[]};
 type Options={state:ArtilleryState|null;selected:boolean;paused:boolean;getState:()=>ArtilleryState|null;onStart:()=>void;onCancel:()=>void;onState:(state:ArtilleryState)=>void;onFinish:(aim:ArtilleryAim)=>void;onCue:(cue:'countdown'|'launch'|'fire')=>void};
 export function useGuidedMissile(options:Options){
  const refs=useRef(options);refs.current=options;
@@ -17,7 +17,7 @@ export function useGuidedMissile(options:Options){
   const actor=state.tanks[state.current];
   // Human steering begins only in flight; AI supplies its own planned guidance.
   target.current=planned?.target;inFlight.current=false;
-  running.current=true;refs.current.onStart();let flight:GuidedFlight|undefined,elapsed=0,last:number|undefined,accumulator=0,lastCount=3;
+  running.current=true;refs.current.onStart();let flight:GuidedFlight|undefined,elapsed=0,last:number|undefined,accumulator=0,lastCount=3,interceptElapsed=0;
   const origin={x:actor.x,y:actor.y-43};setVisual({...origin,heading:-Math.PI/2,phase:'countdown',countdown:3});refs.current.onCue('countdown');
   const tick=(now:number)=>{
    if(!running.current)return;
@@ -31,8 +31,9 @@ export function useGuidedMissile(options:Options){
      accumulator+=dt;let battlefield=current;
      while(accumulator>=GUIDED_STEP&&!flight.done){battlefield=reactToArtilleryGuidedFlight(battlefield,flight);flight=advanceArtilleryGuidedFlight(battlefield,flight,target.current??{x:flight.x,y:-1400});accumulator-=GUIDED_STEP;}
      if(battlefield!==current)refs.current.onState(battlefield);
-     setVisual({x:flight.x,y:flight.y,heading:flight.heading,phase:'flight',trail:flight.path.slice(-50).filter((_,i)=>i%4===0)});
-     if(flight.done){running.current=false;inFlight.current=false;frame.current=undefined;setVisual(undefined);refs.current.onFinish({weapon:'guided',angle:90,power:50,target:target.current??{x:origin.x,y:0},guidedTargets:flight.targets});return;}
+     if(flight.intercepted){interceptElapsed+=dt;inFlight.current=false;}
+     setVisual({x:flight.x,y:flight.y,heading:flight.heading,phase:'flight',interceptor:flight.interceptor,interceptProgress:flight.intercepted?Math.min(1,interceptElapsed/.65):undefined,trail:flight.path.slice(-50).filter((_,i)=>i%4===0)});
+     if(flight.done&&(!flight.intercepted||interceptElapsed>=.65)){running.current=false;inFlight.current=false;frame.current=undefined;setVisual(undefined);refs.current.onFinish({weapon:'guided',angle:90,power:50,target:target.current??{x:origin.x,y:0},guidedTargets:flight.targets});return;}
     }
    }
    frame.current=requestAnimationFrame(tick);

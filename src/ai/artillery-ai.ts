@@ -5,8 +5,10 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
   if (!['easy', 'normal', 'hard'].includes(difficulty)) throw new Error('Invalid AI difficulty.');
   const actor = state.tanks[state.current];
   if (state.phase !== 'aim' || !actor || actor.hp <= 0) throw new Error('No active tank to aim.');
+  // Concealed enemy Air Defense must not influence shot selection.
+  const visibleState={...state,tanks:state.tanks.map(tank=>({...tank,airDefenseTurns:0}))};
   const score = (aim: ArtilleryAim) => {
-    const { state: outcome, shot } = fireArtilleryShot(state, aim);
+    const { state: outcome, shot } = fireArtilleryShot(visibleState, aim);
     if (!shot.explosions.length) return -10000;
     let value = 0, closest = Infinity;
     for (let i = 0; i < state.tanks.length; i++) {
@@ -128,12 +130,12 @@ export function chooseArtilleryMove(state: ArtilleryState): -1 | 1 | null {
   return best;
 }
 
-/** Arm only against a living enemy that can use Hellfire before protection expires.
+/** Arm only against a living enemy that can use Hellfire or guided missiles before protection expires.
  * Enemy concealed defense state is deliberately not consulted when planning shots. */
 export function shouldActivateArtilleryAirDefense(state: ArtilleryState): boolean {
   const actor = state.tanks[state.current];
   if (state.phase !== 'aim' || state.matchOver || !actor || actor.hp <= 0 || actor.airDefenseTurns > 0 || (!state.rules.practice && actor.airDefenseCharges <= 0)) return false;
-  return state.tanks.some(tank => tank.hp > 0 && tank.id !== actor.id && (!state.teamMode || tank.team !== actor.team) && tank.empTurns === 0 && (state.rules.practice || tank.ammo.hellfire > 0));
+  return state.tanks.some(tank => tank.hp > 0 && tank.id !== actor.id && (!state.teamMode || tank.team !== actor.team) && tank.empTurns === 0 && (state.rules.practice || tank.ammo.hellfire > 0 || tank.ammo.guided > 0));
 }
 
 export function artilleryDroneReleaseTime(state: ArtilleryState, aim: ArtilleryAim): number {

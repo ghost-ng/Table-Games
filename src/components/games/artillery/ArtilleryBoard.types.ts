@@ -17,7 +17,7 @@ export type BoardShot = { collapses?: (string | number)[]; moon?: {x:number;y:nu
 
 export type ArtilleryBoardProps = {
   state: { terrain: number[]; tanks: BoardTank[]; current: number; wind: number; round: number; revision: number; turn: number; phase: 'aim' | 'over'; winner: unknown; teamMode?: boolean; obstacles?: BoardObstacle[]; scene?: { seed: number } };
-  guided?: {x:number;y:number;heading:number;phase:'ready'|'countdown'|'flight';countdown?:number};
+  guided?: {interceptor?:{x:number;y:number};interceptProgress?:number;x:number;y:number;heading:number;phase:'ready'|'countdown'|'flight';countdown?:number};
   onGuidance?: (point:{x:number;y:number})=>void;
   selectedWeapon?: NonNullable<BoardShot['weapon']>;
   extendedGuide?: boolean;

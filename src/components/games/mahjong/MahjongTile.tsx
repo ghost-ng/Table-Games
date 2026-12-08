@@ -28,7 +28,7 @@ interface Props { face?:string; width?:number; selected?:boolean; disabled?:bool
 export const MahjongTile = memo(function MahjongTile({face,width=48,selected=false,disabled=false,onPress,label,testID}:Props){
  const {theme,themeName}=useTheme();
  const focus=useWebFocusRing(theme.colors.focus);
- const back={modern:'#286A80',retro:'#47765E',arcade:'#214D68'}[themeName];
+ const back={modern:'#286A80',retro:'#47765E',arcade:'#214D68',digital:'#294552'}[themeName];
  const height=Math.round(width*1.34);
  const body=(
   <View style={[styles.tile,{width,height,borderColor:selected?theme.colors.focus:face?'#B9AC8E':back,backgroundColor:face?'#FFF9EC':back,transform:[{translateY:selected?-3:0}]}]}>

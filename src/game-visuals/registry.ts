@@ -2,7 +2,7 @@ import type { ThemeName } from '../theme/types';
 import type { GameVisuals } from './types';
 
 /** Literal local requires keep every theme available to Metro and offline builds. */
-export const GAME_VISUALS: Record<ThemeName, GameVisuals> = {
+const BITMAP_VISUALS: Record<Exclude<ThemeName, 'digital'>, GameVisuals> = {
   modern: {
     ticTacToe: { x: require('../../assets/pieces/modern/tic-tac-toe/x.webp'), o: require('../../assets/pieces/modern/tic-tac-toe/o.webp') },
     connectFour: { player1: require('../../assets/pieces/modern/connect-four/player-2.webp'), player2: require('../../assets/pieces/modern/connect-four/player-1.webp') },
@@ -36,6 +36,11 @@ export const GAME_VISUALS: Record<ThemeName, GameVisuals> = {
     dice: { d4: require('../../assets/pieces/arcade/dice/d4.webp'), d6: require('../../assets/pieces/arcade/dice/d6.webp'), d8: require('../../assets/pieces/arcade/dice/d8.webp'), d10: require('../../assets/pieces/arcade/dice/d10.webp'), d12: require('../../assets/pieces/arcade/dice/d12.webp'), d20: require('../../assets/pieces/arcade/dice/d20.webp') },
     hangman: { 0: require('../../assets/pieces/arcade/hangman/stage-0.webp'), 1: require('../../assets/pieces/arcade/hangman/stage-1.webp'), 2: require('../../assets/pieces/arcade/hangman/stage-2.webp'), 3: require('../../assets/pieces/arcade/hangman/stage-3.webp'), 4: require('../../assets/pieces/arcade/hangman/stage-4.webp'), 5: require('../../assets/pieces/arcade/hangman/stage-5.webp'), 6: require('../../assets/pieces/arcade/hangman/stage-6.webp') }
   }
+};
+
+export const GAME_VISUALS: Record<ThemeName, GameVisuals> = {
+  ...BITMAP_VISUALS,
+  digital: BITMAP_VISUALS.modern,
 };
 
 export function getGameVisuals(themeName: ThemeName): GameVisuals {

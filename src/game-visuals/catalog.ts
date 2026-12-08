@@ -1,5 +1,6 @@
 import type { ThemeName } from '../theme/types';
 
+/** Themes with their own bitmap set; Digital reuses Modern artwork. */
 export const THEME_NAMES = ['modern', 'retro', 'arcade'] as const satisfies readonly ThemeName[];
 export const DICE_KINDS = ['d4', 'd6', 'd8', 'd10', 'd12', 'd20'] as const;
 export const HANGMAN_STAGES = [0, 1, 2, 3, 4, 5, 6] as const;
@@ -16,7 +17,7 @@ export const REQUIRED_FILES = {
 } as const;
 
 /** Pure relative paths for build validation; never imports bitmap modules. */
-export const GAME_VISUAL_PATHS = {
+const BITMAP_VISUAL_PATHS = {
   modern: {
     ticTacToe: { x: 'assets/pieces/modern/tic-tac-toe/x.webp', o: 'assets/pieces/modern/tic-tac-toe/o.webp' },
     connectFour: { player1: 'assets/pieces/modern/connect-four/player-2.webp', player2: 'assets/pieces/modern/connect-four/player-1.webp' },
@@ -50,4 +51,10 @@ export const GAME_VISUAL_PATHS = {
     dice: { d4: 'assets/pieces/arcade/dice/d4.webp', d6: 'assets/pieces/arcade/dice/d6.webp', d8: 'assets/pieces/arcade/dice/d8.webp', d10: 'assets/pieces/arcade/dice/d10.webp', d12: 'assets/pieces/arcade/dice/d12.webp', d20: 'assets/pieces/arcade/dice/d20.webp' },
     hangman: { 0: 'assets/pieces/arcade/hangman/stage-0.webp', 1: 'assets/pieces/arcade/hangman/stage-1.webp', 2: 'assets/pieces/arcade/hangman/stage-2.webp', 3: 'assets/pieces/arcade/hangman/stage-3.webp', 4: 'assets/pieces/arcade/hangman/stage-4.webp', 5: 'assets/pieces/arcade/hangman/stage-5.webp', 6: 'assets/pieces/arcade/hangman/stage-6.webp' }
   }
+} as const;
+
+/** Complete app-theme lookup, including shared offline artwork. */
+export const GAME_VISUAL_PATHS = {
+  ...BITMAP_VISUAL_PATHS,
+  digital: BITMAP_VISUAL_PATHS.modern,
 } as const;

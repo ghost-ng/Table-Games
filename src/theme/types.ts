@@ -1,6 +1,11 @@
 import type { ViewStyle, ImageSourcePropType } from 'react-native';
 
-export type ThemeName = 'retro' | 'arcade' | 'modern';
+export type ThemeName = 'retro' | 'arcade' | 'modern' | 'digital';
+
+/** Validate persisted preferences without accepting inherited object keys. */
+export function isThemeName(value: unknown): value is ThemeName {
+  return value === 'retro' || value === 'arcade' || value === 'modern' || value === 'digital';
+}
 
 export interface ThemeColors {
   background: string;

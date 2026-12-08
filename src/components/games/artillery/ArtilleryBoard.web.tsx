@@ -14,7 +14,7 @@ import type { ArtilleryBoardProps } from './ArtilleryBoard.types';
 export type { ArtilleryBoardProps } from './ArtilleryBoard.types';
 
 function launchCursor(style: ArtilleryBoardProps['styleMode']) {
-  const color = { cosmic: '#73E8D0', neon: '#FF73D4', retro: '#FFFF66', realistic: '#FFB568' }[style];
+  const color = { cosmic: '#73E8D0', neon: '#FF73D4', retro: '#FFFF66', realistic: '#FFB568', digital: '#85D7D0' }[style];
   const ring = style === 'retro' ? '<path d="M8 12V8h4m8 0h4v4m0 8v4h-4m-8 0H8v-4"/>' : '<circle cx="16" cy="16" r="9"/>';
   const marks = '<path d="M16 2v8m0 12v8M2 16h8m12 0h8"/>';
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><g fill="none" stroke="#092238" stroke-width="4">'+ring+marks+'</g><g fill="none" stroke="'+color+'" stroke-width="2">'+ring+marks+'</g><circle cx="16" cy="16" r="2" fill="'+color+'"/></svg>';
@@ -122,6 +122,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       const neon = styleMode === 'neon';
       const retro = styleMode === 'retro';
       const realistic = styleMode === 'realistic';
+      const digital = styleMode === 'digital';
       const naturalEarth = scenery === 'sunset' ? ['#ac815e', '#544234'] : ['forest', 'coast', 'alpine', 'lunar', 'gasgiant', 'volcanic'].includes(scenery) ? p.earth : ['#61716a', '#2c3c3a'];
       const retroGround = { aurora: '#005544', sunset: '#aa5500', crystal: '#550088', synthwave: '#880055', forest: '#005500', coast: '#aaaa55', alpine: '#555577', lunar: '#777777', gasgiant: '#557799', volcanic: '#553333' }[scenery];
       const retroLight = { aurora: '#55ff99', sunset: '#ffff55', crystal: '#ff99ff', synthwave: '#ff55aa', forest: '#aaff55', coast: '#ffffaa', alpine: '#aaffff', lunar: '#cccccc', gasgiant: '#aaffff', volcanic: '#ffaa55' }[scenery];
@@ -142,8 +143,8 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       ctx.scale(camera.zoom, camera.zoom);
       ctx.translate(-camera.x, -camera.y);
       const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, neon ? arcade.sky : p.sky[0]);
-      sky.addColorStop(1, neon ? arcade.light : p.sky[1]);
+      sky.addColorStop(0, digital ? '#0c1719' : neon ? arcade.sky : p.sky[0]);
+      sky.addColorStop(1, digital ? '#344744' : neon ? arcade.light : p.sky[1]);
       ctx.fillStyle = retro ? '#00002a' : sky;
       ctx.fillRect(-250, -140, 1500, 840);
       const backdrop = imageRef.current;
@@ -151,11 +152,11 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         // One continuous backdrop covers the scenic world; no mirrored edge panels.
         const sceneWidth = 1500, sceneHeight = 840;
         const scale = Math.max(sceneWidth / backdrop.width, sceneHeight / backdrop.height);
-        ctx.globalAlpha = retro || realistic || neon ? 1 : 0.9;
+        ctx.globalAlpha = retro || realistic || neon || digital ? 1 : 0.9;
         ctx.imageSmoothingEnabled = !retro;
         ctx.drawImage(retro && pixelImageRef.current ? pixelImageRef.current : backdrop,
           -250 + (sceneWidth - backdrop.width * scale) / 2,
-          -140 + (sceneHeight - backdrop.height * scale) / 2 - sceneHeight * .36,
+          -140 + (sceneHeight - backdrop.height * scale) / 2 - sceneHeight * (digital ? 0 : .36),
           backdrop.width * scale, backdrop.height * scale);
         ctx.imageSmoothingEnabled = true;
         ctx.globalAlpha = 1; ctx.filter = 'none';
@@ -165,7 +166,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       }
 
       // Fixed seeded details remain still while aiming and respect reduced motion.
-      for (let i = 0; i < (realistic ? 0 : 84); i++) {
+      for (let i = 0; i < (realistic || digital ? 0 : 84); i++) {
         const x = noise(i * 2) * 1500 - 250;
         const y = noise(i * 2 + 1) * 470 - 140;
         ctx.globalAlpha = retro ? 1 : 0.18 + (i % 5) * 0.12;
@@ -173,7 +174,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         ctx.fillRect(retro ? Math.round(x / 4) * 4 : x, retro ? Math.round(y / 4) * 4 : y, retro ? 3 : i % 11 === 0 ? 2.5 : 1.2, retro ? 3 : i % 11 === 0 ? 2.5 : 1.2);
       }
       ctx.globalAlpha = 1;
-      if (!backdrop && !realistic) {
+      if (!backdrop && !realistic && !digital) {
         const halo = ctx.createRadialGradient(760, 130, 10, 760, 130, 160);
         halo.addColorStop(0, p.glow + '55'); halo.addColorStop(1, p.glow + '00');
         if (!retro) { ctx.fillStyle = halo; ctx.fillRect(590, 0, 340, 300); }
@@ -200,13 +201,14 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         }
         ctx.globalAlpha = 1;
       }
-      if (scenery === 'aurora' && !backdrop && !retro && !realistic) {
+      if (scenery === 'aurora' && !backdrop && !retro && !realistic && !digital) {
         ctx.save(); ctx.globalAlpha = 0.1; ctx.strokeStyle = '#70ffc9'; ctx.lineWidth = 24;
         for (let i = 0; i < 4; i++) {
           ctx.beginPath(); ctx.moveTo(-50, 100 + i * 15); ctx.bezierCurveTo(250, -40 + i * 20, 450, 240, 1050, 30 + i * 24); ctx.stroke();
         }
         ctx.restore();
       }
+
 
       const visualTerrain = sceneryTerrain(state.terrain);
       const terrainPath = () => {
@@ -216,7 +218,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       };
       terrainPath();
       const ground = ctx.createLinearGradient(0, 270, 0, H);
-      ground.addColorStop(0, neon ? arcade.earth : realistic ? naturalEarth[0] : p.earth[0]); ground.addColorStop(1, neon ? arcade.deep : realistic ? naturalEarth[1] : p.earth[1]);
+      ground.addColorStop(0, digital ? '#3a4840' : neon ? arcade.earth : realistic ? naturalEarth[0] : p.earth[0]); ground.addColorStop(1, digital ? '#121e22' : neon ? arcade.deep : realistic ? naturalEarth[1] : p.earth[1]);
       ctx.fillStyle = retro ? retroGround : ground; ctx.fill();
       ctx.save(); terrainPath(); ctx.clip();
       for (let j = 0; j < 7; j++) {
@@ -225,18 +227,25 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           const sy = y + 25 + j * 34 + Math.sin(i * 0.08 + j) * 11;
           if (i === 0) ctx.moveTo(x, sy); else ctx.lineTo(x, sy);
         });
-        ctx.strokeStyle = neon ? '#173b593b' : retro ? '#00000055' : '#a2d2bd18'; ctx.lineWidth = retro ? 3 : j % 2 ? 2 : 1; ctx.stroke();
+        ctx.strokeStyle = digital ? '#8bb6a52e' : neon ? '#173b593b' : retro ? '#00000055' : '#a2d2bd18'; ctx.lineWidth = retro ? 3 : j % 2 ? 2 : 1; ctx.stroke();
       }
       for (let i = 0; i < 70; i++) {
-        ctx.fillStyle = i % 3 === 0 ? p.glow + '3a' : '#06142635';
+        ctx.fillStyle = i % 3 === 0 ? (digital ? '#a2b19a30' : p.glow + '3a') : '#06142635';
         ctx.fillRect(noise(200 + i * 2) * W, 285 + noise(201 + i * 2) * 275, i % 4 + 1, 2);
+      }
+      if (digital) {
+        ctx.lineWidth = .7; ctx.strokeStyle = '#80bbb21c';
+        for (let x = -250; x <= 1250; x += 50) { ctx.beginPath(); ctx.moveTo(x, -140); ctx.lineTo(x, 700); ctx.stroke(); }
+        for (let y = -100; y <= 700; y += 50) { ctx.beginPath(); ctx.moveTo(-250, y); ctx.lineTo(1250, y); ctx.stroke(); }
+        ctx.font = '8px monospace'; ctx.fillStyle = '#9bbab283';
+        for (let x = 0; x <= 1000; x += 100) { ctx.fillText(String(x).padStart(4, '0'), x + 4, 535); }
       }
       if (retro && ditherPattern) { ctx.fillStyle = ditherPattern; ctx.fillRect(-250, -140, 1500, 840); }
       ctx.restore();
       ctx.beginPath();
       visualTerrain.forEach(({x,y}, i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.strokeStyle = neon ? arcade.ink : retro ? retroLight : realistic ? (scenery === 'sunset' ? '#ccb394' : ['forest', 'coast', 'alpine', 'lunar', 'gasgiant', 'volcanic'].includes(scenery) ? p.line : '#a3afa2') : p.line; ctx.lineWidth = neon ? 3.5 : realistic ? 1.5 : 2.5;
-      ctx.shadowColor = neon ? '#00eeff' : p.glow; ctx.shadowBlur = neon ? 0 : retro || realistic ? 0 : 4; ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = digital ? '#93b8a4' : neon ? arcade.ink : retro ? retroLight : realistic ? (scenery === 'sunset' ? '#ccb394' : ['forest', 'coast', 'alpine', 'lunar', 'gasgiant', 'volcanic'].includes(scenery) ? p.line : '#a3afa2') : p.line; ctx.lineWidth = neon ? 3.5 : realistic || digital ? 1.5 : 2.5;
+      ctx.shadowColor = neon ? '#00eeff' : p.glow; ctx.shadowBlur = neon ? 0 : retro || realistic || digital ? 0 : 4; ctx.stroke(); ctx.shadowBlur = 0;
 
       // Shared silhouettes are also the engine's collision polygons. Materials stay clipped inside.
       (state.obstacles ?? []).filter(obstacle => obstacle.hp > 0).flatMap(obstacle => {
@@ -250,7 +259,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       }).forEach(({ obstacle, collapse, opacity }) => {
         const { width, height } = obstacle;
         const kind = obstacle.kind ?? 'rock';
-        const material = neon ? { ...MATERIALS[scenery], light: arcade.light, stone: arcade.stone, dark: arcade.ink, accent: arcade.accent, window: arcade.window, leaf: arcade.leaf, leafDark: arcade.deep } : retro ? { ...MATERIALS[scenery], light: retroLight, stone: '#777799', dark: '#222244', accent: '#aaaaff', leaf: '#00aa55', leafDark: '#005533', bark: '#aa5500', window: '#ffff55' } : MATERIALS[scenery];
+        const material = digital ? { light: '#8b9c8c', stone: '#4d5d52', dark: '#1b2b2c', accent: '#a4b59a', window: '#8bc9c3', leaf: '#3d5846', leafDark: '#213a30', bark: '#4e5141' } : neon ? { ...MATERIALS[scenery], light: arcade.light, stone: arcade.stone, dark: arcade.ink, accent: arcade.accent, window: arcade.window, leaf: arcade.leaf, leafDark: arcade.deep } : retro ? { ...MATERIALS[scenery], light: retroLight, stone: '#777799', dark: '#222244', accent: '#aaaaff', leaf: '#00aa55', leafDark: '#005533', bark: '#aa5500', window: '#ffff55' } : MATERIALS[scenery];
         const outline = obstacleOutline(kind);
         let salt = 0;
         for (const character of String(obstacle.id)) salt = Math.imul(salt, 31) + character.charCodeAt(0) | 0;
@@ -404,6 +413,15 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.strokeStyle = material.dark + 'bb'; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(width * 0.63, height * 0.33); ctx.lineTo(width * 0.5, height * 0.49); ctx.lineTo(width * 0.56, height * 0.66); ctx.lineTo(width * 0.43, height * 0.76); ctx.stroke();
         }
+        if (digital && ['building', 'house', 'tower', 'bridge', 'wreckage'].includes(kind)) {
+          // Panel seams and identification strips stay inside the collision silhouette.
+          ctx.fillStyle = '#182a2c66';
+          for (let panel = 0; panel < 4; panel++) ctx.fillRect(width * (.07 + panel * .24), height * .32, width * .13, height * .55);
+          ctx.strokeStyle = '#98aea263'; ctx.lineWidth = .7;
+          for (let row = 1; row < 5; row++) { ctx.beginPath(); ctx.moveTo(0, height * row / 5); ctx.lineTo(width, height * row / 5); ctx.stroke(); }
+          ctx.fillStyle = '#c4a16b'; ctx.fillRect(width * .08, height * .72, width * .2, Math.max(1.5, height * .025));
+          ctx.fillStyle = '#9bd5cd'; ctx.fillRect(width * .71, height * .46, width * .09, Math.max(1, height * .025));
+        }
         for (const mark of obstacleDamageMarks({ ...obstacle, kind })) {
           ctx.strokeStyle = mark.style === 'splinter' ? '#352516' : mark.style === 'bend' ? '#d3e5e7' : '#15202e';
           ctx.lineWidth = mark.width + (1-health);
@@ -418,15 +436,15 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       const active = state.tanks[state.current];
       if (selectedWeapon !== 'airstrike' && selectedWeapon !== 'hellfire' && selectedWeapon !== 'guided' && active && active.hp > 0 && !shotInFlight && !disabled && state.phase === 'aim') {
         const radians = angle * Math.PI / 180;
-        // Only the opening fraction of a second is shown; landing still requires judgment.
-        for (let step = 1; step <= (extendedGuide ? 11 : 7); step++) {
+        // Practice previews 1.21 seconds; standard play retains its short opening guide.
+        for (let step = 1; step <= (extendedGuide ? 22 : 7); step++) {
           const t = step * 0.055;
           const x = active.x + Math.cos(radians) * (20 + power * 8 * t) + state.wind * 1.5 * t * t;
           const y = active.y - 6 - Math.sin(radians) * (20 + power * 8 * t) + 110 * t * t;
           const groundY = state.terrain[Math.round(clamp(x / W, 0, 1) * (state.terrain.length - 1))];
           const coverHit = (state.obstacles ?? []).some(o => o.hp > 0 && obstacleContains({ ...o, kind: o.kind ?? 'rock' }, x, y));
           if (x < 0 || x > W || y >= groundY || coverHit) break;
-          ctx.globalAlpha = 0.85 * (1 - step / (extendedGuide ? 12 : 8)); ctx.fillStyle = tankColor(state.current);
+          ctx.globalAlpha = 0.85 * (1 - step / (extendedGuide ? 23 : 8)); ctx.fillStyle = tankColor(state.current);
           ctx.beginPath(); ctx.arc(x, y, 2.2, 0, Math.PI * 2); ctx.fill();
         }
         ctx.globalAlpha = 1;
@@ -456,8 +474,26 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         ctx.fillStyle = '#020a1860'; ctx.beginPath(); ctx.ellipse(0, 3, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
         if (selected) {
           ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-4, -59); ctx.lineTo(4, -59); ctx.lineTo(0, -53); ctx.closePath(); ctx.fill();
-          ctx.shadowColor = color; ctx.shadowBlur = realistic || neon ? 0 : 12;
+          ctx.shadowColor = color; ctx.shadowBlur = realistic || neon || digital ? 0 : 12;
         }
+        if (digital) {
+          const armor = (points: number[][], fill: string, stroke = '#9aa99a') => {
+            ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = .8; ctx.stroke();
+          };
+          armor([[-23,-7],[-18,-12],[18,-12],[24,-6],[20,3],[-19,3]], '#141e20', '#738278');
+          for (let wheel = -16; wheel <= 16; wheel += 8) { ctx.fillStyle = '#68766a'; ctx.beginPath(); ctx.arc(wheel,-3,3,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#263431'; ctx.fillRect(wheel-1,-4,2,2); }
+          armor([[-23,-9],[-15,-18],[14,-18],[24,-9],[19,-6],[-20,-6]], '#627058');
+          armor([[-15,-17],[-4,-17],[-1,-11],[-9,-7],[-19,-9]], '#303f35', '#303f35');
+          armor([[6,-17],[13,-17],[21,-10],[11,-8],[3,-11]], '#8b9270', '#8b9270');
+          ctx.fillStyle = color; ctx.fillRect(-21,-9,7,2); ctx.fillRect(14,-9,7,2);
+          ctx.save(); ctx.translate(0,-19); ctx.rotate(-turretAngle); ctx.fillStyle='#172929'; ctx.fillRect(0,-3,31,6); ctx.fillStyle='#9aa58c'; ctx.fillRect(0,-2,28,3); ctx.fillStyle='#2a3e3c'; ctx.fillRect(26,-3,6,6); ctx.restore();
+          armor([[-11,-18],[-7,-27],[7,-27],[13,-20],[8,-16],[-8,-16]], '#536650');
+          armor([[-7,-26],[0,-26],[4,-20],[-4,-18],[-9,-20]], '#879078', '#879078');
+          ctx.strokeStyle='#99b2a3'; ctx.lineWidth=.8; ctx.beginPath(); ctx.moveTo(-7,-26); ctx.lineTo(-9,-37); ctx.stroke();
+          ctx.fillStyle='#8bd6d0'; ctx.fillRect(5,-25,4,2);
+          ctx.fillStyle=color; ctx.fillRect(-3,-23,7,6); ctx.fillStyle='#13272b'; ctx.font='bold 6px monospace'; ctx.textAlign='center'; ctx.fillText(String(index+1),.5,-18);
+          if (selected) { ctx.strokeStyle=color; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(-28,-17);ctx.lineTo(-28,7);ctx.lineTo(-16,7);ctx.moveTo(28,-17);ctx.lineTo(28,7);ctx.lineTo(16,7);ctx.stroke(); }
+        } else {
         ctx.fillStyle = neon ? '#061024' : retro ? '#000022' : '#101b2d'; ctx.strokeStyle = color; ctx.lineWidth = neon ? 2.5 : 1.4;
         ctx.shadowColor = color; ctx.shadowBlur = 0;
         ctx.beginPath(); ctx.roundRect(-20, -9, 40, 13, retro ? 0 : 6); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
@@ -473,6 +509,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         ctx.strokeStyle = color; ctx.lineWidth = 5; ctx.stroke(); ctx.lineCap = 'butt';
         ctx.fillStyle = color; ctx.beginPath(); if (retro) ctx.rect(-8, -25, 16, 8); else ctx.arc(0, -17, 8, Math.PI, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#0b1a2d'; ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(index + 1), 0, -9);
+        }
         ctx.fillStyle = '#061322c0'; ctx.fillRect(-23, -45, 46, 5);
         ctx.fillStyle = tank.hp > ARTILLERY_START_HEALTH * 0.3 ? color : '#ff737e'; ctx.fillRect(-23, -45, 46 * clamp(tank.hp / ARTILLERY_START_HEALTH, 0, 1), 5);
         if (tank.shield > 0) { ctx.fillStyle = '#a3eaff'; ctx.fillRect(-23, -37, 46 * clamp(tank.shield / 50, 0, 1), 2); }
@@ -551,18 +588,20 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         ctx.save(); ctx.translate(dronePosition.x, dronePosition.y);
         if (fallingDrone) ctx.rotate(propsRef.current.reducedMotion ? .35 : interceptProgress * 2.8);
         const droneScale = Math.max(1, 28 / (54 * cssScale)); ctx.scale(droneScale * (propsRef.current.droneDirection ?? 1), droneScale);
-        ctx.fillStyle = retro ? '#aaaaaa' : realistic ? MATERIALS[scenery].light : neon ? '#b1efff' : '#a8bdc9';
+        ctx.fillStyle = digital ? '#61766b' : retro ? '#aaaaaa' : realistic ? MATERIALS[scenery].light : neon ? '#b1efff' : '#a8bdc9';
         ctx.strokeStyle = neon ? arcade.ink : '#3c5263'; ctx.lineWidth = Math.max(1.5, 1.25 / (cssScale * droneScale));
         ctx.beginPath(); ctx.moveTo(24, 1); ctx.lineTo(4, -4); ctx.lineTo(-9, -12); ctx.lineTo(-15, -12); ctx.lineTo(-8, -2); ctx.lineTo(-22, -1); ctx.lineTo(-26, -6); ctx.lineTo(-30, -6); ctx.lineTo(-27, 4); ctx.lineTo(2, 5); ctx.closePath(); ctx.fill(); ctx.stroke();
+        if (digital) { ctx.fillStyle='#263b36'; ctx.beginPath(); ctx.moveTo(-15,-2);ctx.lineTo(-25,-18);ctx.lineTo(-17,-18);ctx.lineTo(12,0);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#88cec7';ctx.fillRect(16,0,4,2); }
         ctx.fillStyle = '#263c4d'; ctx.fillRect(6, -2, 7, 3); ctx.fillStyle = neon ? '#76ffff' : '#efb375'; ctx.fillRect(-7, 5, 10, 3); ctx.restore();
       }
       if (selectedWeapon === 'hellfire' && target && !shotInFlight) {
         const r = Math.max(13, 11 / cssScale), tick = 6 / cssScale;
-        ctx.save(); ctx.strokeStyle = '#ffedb5'; ctx.lineWidth = 2 / cssScale;
+        ctx.save(); ctx.strokeStyle = digital ? '#83d4cb' : '#ffedb5'; ctx.lineWidth = 2 / cssScale;
         ctx.shadowColor = '#152333'; ctx.shadowBlur = 3;
         ctx.beginPath(); ctx.arc(target.x, target.y, r, 0, Math.PI * 2); ctx.stroke();
         for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.beginPath(); ctx.moveTo(target.x + Math.cos(a) * (r - tick / 2), target.y + Math.sin(a) * (r - tick / 2)); ctx.lineTo(target.x + Math.cos(a) * (r + tick), target.y + Math.sin(a) * (r + tick)); ctx.stroke(); }
 
+        if (digital) { ctx.lineWidth = 1 / cssScale; ctx.beginPath(); ctx.arc(target.x,target.y,r*1.6,Math.PI*.15,Math.PI*1.65);ctx.stroke(); ctx.beginPath();ctx.moveTo(target.x,target.y);ctx.lineTo(target.x+r*.8,target.y-r*.8);ctx.stroke();ctx.font=`${9/cssScale}px monospace`;ctx.fillStyle='#b5d9ce';ctx.fillText('LOCK',target.x+r*2,target.y); }
         ctx.restore();
       }
 
@@ -579,7 +618,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       if (displayFrame.shot && displayFrame.shot.path.length) {
         const {shot, progress} = displayFrame;
         const weapon = shot.weapon ?? 'shell';
-        const effects = {
+        const effects = digital ? { core: '#ecf1db', glow: weapon === 'emp' || weapon === 'guided' ? '#86cec9' : '#d4ae74', edge: '#627c78' } : {
           guided:{core:'#e4f8ff',glow:'#91efff',edge:'#5da2bc'},
           shell: { core: '#fff6d9', glow: '#ffc46b', edge: '#ff7470' },
           burst: { core: '#f4edff', glow: '#c7a2ff', edge: '#9863d9' },

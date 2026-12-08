@@ -3,6 +3,7 @@ import { useReducedMotion } from 'react-native-reanimated';
 import { useTheme } from '../../theme/ThemeProvider';
 import { retroTheme } from '../../theme/themes/retro';
 import { arcadeTheme } from '../../theme/themes/arcade';
+import { digitalTheme } from '../../theme/themes/digital';
 import { modernTheme } from '../../theme/themes/modern';
 import { useWebFocusRing } from '../../utils/useWebFocusRing';
 import { Card } from './Card';
@@ -13,6 +14,7 @@ const THEME_OPTIONS = [
   { id: 'retro', name: 'Retro', description: 'Chalkboard & hand-drawn', preview: retroTheme },
   { id: 'arcade', name: 'Arcade', description: 'Neon & pixel art', preview: arcadeTheme },
   { id: 'modern', name: 'Modern', description: 'Clean & minimal', preview: modernTheme },
+  { id: 'digital', name: 'Digital', description: 'Tactical panels & precision type', preview: digitalTheme },
 ] as const;
 
 function ThemeOption({ option, onClose }: { option: (typeof THEME_OPTIONS)[number]; onClose: () => void }) {

@@ -8,7 +8,7 @@ import { Button } from '../../src/components/ui/Button';
 import { useTheme } from '../../src/theme/ThemeProvider';
 import { useResponsive } from '../../src/utils/layout';
 import { createShotPlayback, shotDisplayFrame } from '../../src/utils/artillery-animation';
-import { sceneryUrl } from '../../src/components/games/artillery/scenery';
+import { sceneryUrl, type ArtilleryStyle } from '../../src/components/games/artillery/scenery';
 import PayloadIcon from '../../src/components/games/artillery/PayloadIcon';
 import RepeatButton from '../../src/components/games/artillery/RepeatButton';
 import VerticalRange from '../../src/components/games/artillery/VerticalRange';
@@ -44,7 +44,17 @@ const SCENES: {
     { id: 'volcanic', name: 'Volcanic Planet', description: 'Black volcanic ridges and glowing lava beneath alien skies' },
 ];
 const SPACE_SCENES: Scenery[] = ['lunar', 'gasgiant', 'volcanic'];
-function scenesForStyle(style: 'cosmic' | 'neon' | 'retro' | 'realistic') {
+function scenesForStyle(style: ArtilleryStyle) {
+    if (style === 'digital') {
+        const names: Record<string,[string,string]> = {
+            aurora:['Nightwatch Basin','Moonlit outposts, radar grids, and graphite ridgelines'],
+            sunset:['Dustline Sector','Desert mesas and amber-lit tactical terrain'],
+            forest:['Green Zone','Dense evergreen silhouettes and wooded ridges'],
+            coast:['Harbor Front','Coastal installations and cold-water approaches'],
+            alpine:['Highland Relay','Snow-lined peaks above a mountain communications sector'],
+        };
+        return SCENES.filter(scene=>!!names[scene.id]).map(scene=>({...scene,name:names[scene.id][0],description:names[scene.id][1]}));
+    }
     if (style === 'realistic')
         return SCENES.filter(scene => scene.id !== 'crystal' && scene.id !== 'synthwave').map(scene => ({ ...scene, name: scene.id === 'sunset' ? 'Sunset Mesas' : scene.name, description: scene.id === 'aurora' ? 'Northern lights over alpine mountains' : scene.id === 'sunset' ? 'Sunlit sandstone mesas and desert skies' : scene.description }));
     if (style === 'neon') {
@@ -105,15 +115,16 @@ function Dial({ label, value, min, max, onChange, disabled, unit, onInteractionC
     const valueText = `${Math.round(value)}${unit ?? (label === 'Angle' ? '°' : '%')}`;
     return dense ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, flexShrink: 0 }}><View style={{ width: 49 }}><Copy style={{ fontSize: 14, lineHeight: 18, fontWeight: '700' }}>{label}</Copy><Copy style={{ fontSize: 14, lineHeight: 18 }}>{valueText}</Copy></View>{step(-1)}{track}{step(1)}</View> : <View style={{ flexGrow: 0, flexShrink: 0, alignSelf: 'stretch', minWidth: 140, gap: 4 }}><View style={styles.row}><Copy style={{ flex: 1, fontWeight: '700' }}>{label}</Copy><Copy style={{ fontWeight: '700' }}>{valueText}</Copy></View><View style={styles.row}>{step(-1)}{track}{step(1)}</View></View>;
 }
-function FireButton({ onPress, disabled, reducedMotion }: {
+function FireButton({ onPress, disabled, reducedMotion, digital = false }: {
     onPress: () => void;
     disabled: boolean;
     reducedMotion: boolean;
+    digital?: boolean;
 }) {
     const [focused, setFocused] = useState(false);
-    return <Pressable accessibilityRole="button" accessibilityLabel="FIRE" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => ({ minHeight: 44, borderRadius: 10, borderWidth: 1, borderColor: focused ? '#FFFFFF' : disabled ? '#59616F' : '#FFD68B', backgroundColor: disabled ? '#424A57' : pressed ? '#D94726' : '#FF6944', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', shadowColor: '#FF733B', shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 3 }, transform: [{ translateY: pressed && !reducedMotion ? 2 : 0 }] })}>
+    return <Pressable accessibilityRole="button" accessibilityLabel="FIRE" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} style={({ pressed }) => ({ minHeight: 44, borderRadius: digital ? 3 : 10, borderWidth: 1, borderColor: focused ? '#FFFFFF' : disabled ? '#59616F' : '#FFD68B', backgroundColor: disabled ? '#424A57' : digital ? (pressed ? '#bd8f49' : '#dfb568') : pressed ? '#D94726' : '#FF6944', justifyContent: 'center', alignItems: 'center', overflow: 'hidden', shadowColor: '#FF733B', shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 3 }, transform: [{ translateY: pressed && !reducedMotion ? 2 : 0 }] })}>
   <View pointerEvents="none" style={{ position: 'absolute', left: 5, right: 5, top: 4, height: 22, borderTopWidth: 2, borderColor: disabled ? '#717A88' : '#FFE2AA', borderRadius: 10, backgroundColor: disabled ? '#FFFFFF08' : '#FFFFFF18' }}/>
-  <View pointerEvents="none" style={{ position: 'absolute', left: 9, right: 9, bottom: 4, height: 5, borderRadius: 3, backgroundColor: disabled ? '#262C35' : '#A93422' }}/>
+  <View pointerEvents="none" style={{ position: 'absolute', left: 9, right: 9, bottom: 4, height: 5, borderRadius: 3, backgroundColor: disabled ? '#262C35' : digital ? '#5b553a' : '#A93422' }}/>
   <Text style={{ fontFamily: 'Inter', fontSize: 16, lineHeight: 22, letterSpacing: 1, fontWeight: '800', color: disabled ? '#ADB4C0' : '#28180D' }}>FIRE</Text>
  </Pressable>;
 }
@@ -151,7 +162,7 @@ export default function CraterClashScreen() {
         last: number | null;
     } | null>(null);
     const [difficulty, setDifficulty] = useState<'easy' | 'normal' | 'hard'>('normal');
-    const [styleMode, setStyleMode] = useState<'cosmic' | 'neon' | 'retro' | 'realistic'>('cosmic');
+    const [styleMode, setStyleMode] = useState<ArtilleryStyle>('cosmic');
     const [scenery, setScenery] = useState<Scenery>('aurora');
     const [game, setGame] = useState<Game | null>(null);
     const aimCache = useRef(new Map<number, TankAimMemory>());
@@ -673,7 +684,7 @@ export default function CraterClashScreen() {
         const seed = 1 + Math.floor(Math.random() * 999999);
         setTerrain({ seed, hillHeight: 55 + Math.floor(Math.random() * 46), roughness: Math.floor(Math.random() * 101), obstacles: ARTILLERY_MIN_OBSTACLES + Math.floor(Math.random() * (ARTILLERY_MAX_OBSTACLES - ARTILLERY_MIN_OBSTACLES + 1)), wind: Math.floor(Math.random() * 31) });
         if (randomArtwork) {
-            const nextStyle = (['cosmic', 'neon', 'retro', 'realistic'] as const)[Math.floor(Math.random() * 4)];
+            const nextStyle = (['cosmic', 'neon', 'retro', 'realistic', 'digital'] as const)[Math.floor(Math.random() * 5)];
             const eligible = scenesForStyle(nextStyle);
             setScenery(eligible[Math.floor(Math.random() * eligible.length)].id);
             setStyleMode(nextStyle);
@@ -787,7 +798,7 @@ export default function CraterClashScreen() {
         {([-1, 1] as const).map(direction => <Pressable key={direction} accessibilityRole="button" accessibilityLabel={`Move ${direction < 0 ? 'left' : 'right'} 20 units`} disabled={!active || launchPending || !current?.fuel || game.movementUsed >= 40} onPress={() => move(direction)} style={{ width: 44, height: 44, borderWidth: 1, borderRadius: 10, borderColor: theme.colors.border, justifyContent: 'center', alignItems: 'center', opacity: !active || launchPending || !current?.fuel || game.movementUsed >= 40 ? .45 : 1 }}><Copy style={{ fontSize: 24 }}>{direction < 0 ? '←' : '→'}</Copy></Pressable>)}
 
     </View> : null;
-    const preferences = <View style={styles.setupGrid}><SetupCell><Copy style={styles.label}>Aim guide</Copy><Pressable accessibilityRole="checkbox" accessibilityLabel="Practice aim guide" accessibilityState={{ checked: practice }} {...(Platform.OS === 'web' ? { 'aria-checked': practice } : {})} onPress={() => setPractice(v => !v)} style={{ minHeight: 44, justifyContent: 'center' }}><Copy>{practice ? '☑' : '☐'} Practice aim guide</Copy></Pressable><Copy>Longer launch guide, without exact impacts. Excludes Hellfire and Airstrike.</Copy></SetupCell><SetupCell><Copy style={styles.label}>Feedback</Copy><View style={styles.wrap}><Choice label={`Sound ${soundEnabled ? 'on' : 'off'}`} selected={soundEnabled} disabled={!feedback.soundAvailable} onPress={() => { feedbackRef.current.unlock(); setSoundEnabled(v => !v); }}/><Choice label={`Haptics ${hapticsEnabled ? 'on' : 'off'}`} selected={hapticsEnabled} disabled={!feedback.hapticsAvailable} onPress={() => { feedbackRef.current.unlock(); setHapticsEnabled(v => !v); }}/></View>{feedback.soundAvailable ? <Button title="Test sound" disabled={!soundEnabled} onPress={() => { feedbackRef.current.unlock(); feedbackRef.current.play('win'); }} variant="secondary" size="sm"/> : null}{!feedback.soundAvailable ? <Copy>Sound: unavailable on this device.</Copy> : null}{!feedback.hapticsAvailable ? <Copy>Haptics: unavailable on this device.</Copy> : null}{feedback.soundAvailable ? <><Copy style={styles.label}>Sound volume</Copy><View style={styles.wrap}>{([{ label: 'Low', value: .25 }, { label: 'Medium', value: .5 }, { label: 'High', value: .8 }] as const).map(option => <Choice key={option.label} label={option.label} selected={volume === option.value} onPress={() => { feedbackRef.current.unlock(); setVolume(option.value); }}/>)}</View></> : null}</SetupCell></View>;
+    const preferences = <View style={styles.setupGrid}><SetupCell><Copy style={styles.label}>Aim guide</Copy><Pressable accessibilityRole="checkbox" accessibilityLabel="Practice aim guide" accessibilityState={{ checked: practice }} {...(Platform.OS === 'web' ? { 'aria-checked': practice } : {})} onPress={() => setPractice(v => !v)} style={{ minHeight: 44, justifyContent: 'center' }}><Copy>{practice ? '☑' : '☐'} Practice aim guide</Copy></Pressable><Copy>Extended launch guide, without exact impacts. Excludes Hellfire, Guided Missile, and Airstrike.</Copy></SetupCell><SetupCell><Copy style={styles.label}>Feedback</Copy><View style={styles.wrap}><Choice label={`Sound ${soundEnabled ? 'on' : 'off'}`} selected={soundEnabled} disabled={!feedback.soundAvailable} onPress={() => { feedbackRef.current.unlock(); setSoundEnabled(v => !v); }}/><Choice label={`Haptics ${hapticsEnabled ? 'on' : 'off'}`} selected={hapticsEnabled} disabled={!feedback.hapticsAvailable} onPress={() => { feedbackRef.current.unlock(); setHapticsEnabled(v => !v); }}/></View>{feedback.soundAvailable ? <Button title="Test sound" disabled={!soundEnabled} onPress={() => { feedbackRef.current.unlock(); feedbackRef.current.play('win'); }} variant="secondary" size="sm"/> : null}{!feedback.soundAvailable ? <Copy>Sound: unavailable on this device.</Copy> : null}{!feedback.hapticsAvailable ? <Copy>Haptics: unavailable on this device.</Copy> : null}{feedback.soundAvailable ? <><Copy style={styles.label}>Sound volume</Copy><View style={styles.wrap}>{([{ label: 'Low', value: .25 }, { label: 'Medium', value: .5 }, { label: 'High', value: .8 }] as const).map(option => <Choice key={option.label} label={option.label} selected={volume === option.value} onPress={() => { feedbackRef.current.unlock(); setVolume(option.value); }}/>)}</View></> : null}</SetupCell></View>;
     const matchRules = <View style={styles.setupGrid}><SetupCell><Pressable accessibilityRole="checkbox" accessibilityLabel="Practice mode (unlimited payloads)" accessibilityState={{ checked: practiceMode }} {...(Platform.OS === 'web' ? { 'aria-checked': practiceMode } : {})} onPress={() => setPracticeMode(value => !value)} style={{ minHeight: 44, justifyContent: 'center' }}><Copy>{practiceMode ? '☑' : '☐'} Practice mode (unlimited payloads)</Copy></Pressable><Copy>Unlimited payloads, including Airstrike. Health and turns still apply.</Copy></SetupCell><SetupCell><Copy style={styles.label}>Match length · best of</Copy><View style={styles.wrap}>{([0, 3, 5, 7] as const).map(n => <Choice key={n} label={n === 0 ? 'Unlimited rounds' : `Best of ${n}`} selected={bestOf === n} onPress={() => setBestOf(n)}/>)}</View><Copy>{bestOf ? `First to ${Math.floor(bestOf / 2) + 1} round wins takes the match. Draws do not count.` : 'Keep playing rounds for as long as you like.'}</Copy></SetupCell><SetupCell><Copy style={styles.label}>Turn timer</Copy><View style={styles.wrap}>{([0, 15, 30, 60] as const).map(n => <Choice key={n} label={n === 0 ? 'Off' : `${n} seconds`} selected={turnSeconds === n} onPress={() => setTurnSeconds(n)}/>)}</View><Copy>Pauses in menus, while arming Hellfire, and during flight.</Copy></SetupCell></View>;
     const matchWinnerName = game?.matchWinner == null ? 'Draw' : game.teamMode ? TEAM_NAMES[game.matchWinner] : game.tanks.find(t => t.id === game.matchWinner)?.name ?? 'Winner';
     const finalScore = game ? (game.teamMode ? TEAM_NAMES.map((name, team) => `${name} ${Math.max(0, ...game.tanks.filter(t => t.team === team).map(t => t.wins))}`).join(' · ') : game.tanks.map(t => `${t.name} ${t.wins}`).join(' · ')) : '';
@@ -799,9 +810,9 @@ export default function CraterClashScreen() {
     <Copy style={styles.label}>Flight deck style</Copy>
     <View style={styles.wrap}>
     <Choice label="Cosmic playground" selected={styleMode === 'cosmic'} onPress={() => selectStyle('cosmic')}/>
-    <Choice label="Arcade" selected={styleMode === 'neon'} onPress={() => selectStyle('neon')}/><Choice label="Retro" selected={styleMode === 'retro'} onPress={() => selectStyle('retro')}/><Choice label="Realistic" selected={styleMode === 'realistic'} onPress={() => selectStyle('realistic')}/>
+    <Choice label="Arcade" selected={styleMode === 'neon'} onPress={() => selectStyle('neon')}/><Choice label="Retro" selected={styleMode === 'retro'} onPress={() => selectStyle('retro')}/><Choice label="Realistic" selected={styleMode === 'realistic'} onPress={() => selectStyle('realistic')}/><Choice label="Digital Warfare" selected={styleMode === 'digital'} onPress={() => selectStyle('digital')}/>
     </View>
-    <Copy>{styleMode === 'cosmic' ? 'Cosmic playground: playful sci-fi worlds, lunar frontiers, and volcanic planets.' : styleMode === 'neon' ? 'Arcade: bold illustrated landscapes, chunky outlines, and bright colors.' : styleMode === 'retro' ? 'Retro: chunky shapes, earthy colors, and a classic artillery look.' : 'Realistic: natural landscapes and cinematic planet vistas.'}</Copy>
+    <Copy>{styleMode === 'digital' ? 'Digital Warfare: tactical terrain, armored vehicles, radar markings, and five operational landscapes.' : styleMode === 'cosmic' ? 'Cosmic playground: playful sci-fi worlds, lunar frontiers, and volcanic planets.' : styleMode === 'neon' ? 'Arcade: bold illustrated landscapes, chunky outlines, and bright colors.' : styleMode === 'retro' ? 'Retro: chunky shapes, earthy colors, and a classic artillery look.' : 'Realistic: natural landscapes and cinematic planet vistas.'}</Copy>
     <Copy style={styles.label}>Choose your world</Copy>
     <ScrollView key={styleMode} horizontal accessibilityLabel="World carousel" showsHorizontalScrollIndicator directionalLockEnabled nestedScrollEnabled decelerationRate="fast" snapToInterval={worldCardWidth + 12} snapToAlignment="start" contentOffset={{ x: Math.max(0, availableScenes.findIndex(s => s.id === scenery)) * (worldCardWidth + 12), y: 0 }} style={{ flexGrow: 0, width: '100%' }} contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>{availableScenes.map(s => <Pressable key={s.id} accessibilityRole="button" accessibilityLabel={s.name} accessibilityState={{ selected: scenery === s.id }} {...(Platform.OS === 'web' ? { 'aria-pressed': scenery === s.id } : {})} onPress={() => setScenery(s.id)} style={{ width: worldCardWidth, flexShrink: 0, borderWidth: 2, borderColor: scenery === s.id ? theme.colors.primary : theme.colors.border, borderRadius: 12, overflow: 'hidden', backgroundColor: theme.colors.surfaceRaised }}>
         <Image source={{ uri: sceneryUrl(s.id, styleMode) }} accessible={false} style={{ width: '100%', aspectRatio: 16 / 9 }} resizeMode="cover"/>
@@ -816,7 +827,7 @@ export default function CraterClashScreen() {
             <View style={{ flex: 1 }}><Button title="New match" onPress={setup}/></View>
             </> : <>
             <View style={{ flex: 1 }}>
-            <FireButton onPress={() => { feedbackRef.current.unlock(); if (weapon === 'hellfire') armHellfire(); else if(weapon==='guided')guided.begin(); else fire({ angle, power, weapon }); }} disabled={!canFire} reducedMotion={reducedMotion}/>
+            <FireButton digital={styleMode==='digital'} onPress={() => { feedbackRef.current.unlock(); if (weapon === 'hellfire') armHellfire(); else if(weapon==='guided')guided.begin(); else fire({ angle, power, weapon }); }} disabled={!canFire} reducedMotion={reducedMotion}/>
             </View>
 
             </>}</View> : undefined;
@@ -934,7 +945,7 @@ export default function CraterClashScreen() {
             <Copy>{body}</Copy>
             </View>)}<Button title="Ready to roll" onPress={() => setHelp(false)}/>
         </ScrollView> : settings ? <ScrollView key="settings" scrollEnabled={!controlDragging} contentContainerStyle={styles.page}>
-        <Copy style={styles.heading}>Your corner of the cosmos</Copy>{shotMessage}{tankStatus}<Copy style={styles.label}>{ARTILLERY_WEAPONS[weapon].name}</Copy><Copy>{ARTILLERY_WEAPONS[weapon].description}</Copy>
+        <Copy style={styles.heading}>{styleMode==='digital'?'Field configuration':'Your corner of the cosmos'}</Copy>{shotMessage}{tankStatus}<Copy style={styles.label}>{ARTILLERY_WEAPONS[weapon].name}</Copy><Copy>{ARTILLERY_WEAPONS[weapon].description}</Copy>
         <Copy>Artwork and style change the view only. Your terrain stays in place. Choose new setup to change match rules or use the scene generator again.</Copy>{preferences}{appearance}<Copy style={styles.label}>Bot difficulty</Copy>
         <View style={styles.wrap}>{(['easy', 'normal', 'hard'] as const).map(d => <Choice key={d} label={d[0].toUpperCase() + d.slice(1)} selected={difficulty === d} onPress={() => setDifficulty(d)}/>)}</View>
         <Button title="How to play" onPress={() => { setSettings(false); setHelp(true); }} variant="secondary"/>

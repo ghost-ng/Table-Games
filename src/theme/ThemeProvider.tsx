@@ -1,6 +1,7 @@
 import React, { useCallback, useContext, useEffect, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import type { Theme, ThemeName } from './types';
+import { isThemeName, type Theme, type ThemeName } from './types';
+import { digitalTheme } from './themes/digital';
 import { ThemeContext, type ThemeContextValue } from './ThemeContext';
 import { retroTheme } from './themes/retro';
 import { arcadeTheme } from './themes/arcade';
@@ -12,6 +13,7 @@ const themes: Record<ThemeName, Theme> = {
   retro: retroTheme,
   arcade: arcadeTheme,
   modern: modernTheme,
+  digital: digitalTheme,
 };
 
 interface ThemeProviderProps {
@@ -23,7 +25,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY).then((saved) => {
-      if (saved && (saved === 'retro' || saved === 'arcade' || saved === 'modern')) {
+      if (isThemeName(saved)) {
         setThemeName(saved);
       }
     });

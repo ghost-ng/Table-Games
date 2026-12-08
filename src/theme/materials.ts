@@ -2,6 +2,16 @@ import type { ThemeMaterials, ThemeName } from './types';
 
 // Keep semantic values independent of bitmap requires and the native runtime.
 export const THEME_MATERIALS: Record<ThemeName, ThemeMaterials> = {
+  digital: {
+    boardSurface: { highlightColor: '#84DDF2', highlightOpacity: 0.16, insetColor: '#03090D', insetOpacity: 0.18 },
+    boardBorderWidth: 1,
+    cellDepth: 2,
+    pieceShadowOpacity: 0.24,
+    glowColor: '#86DFC0',
+    glowOpacity: 0,
+    selectionTrail: '#84DDF2',
+    celebration: '#F2BC68',
+  },
   modern: {
     boardSurface: { highlightColor: '#FFFFFF', highlightOpacity: 0.16, insetColor: '#111827', insetOpacity: 0.06 },
     boardBorderWidth: 1,

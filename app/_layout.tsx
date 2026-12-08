@@ -13,7 +13,7 @@ SplashScreen.preventAutoHideAsync();
 
 function RootLayoutNav() {
   const { theme, themeName } = useTheme();
-  const isDark = themeName === 'arcade';
+  const isDark = themeName === 'arcade' || themeName === 'digital';
 
   useEffect(() => {
     setWebThemeColor(theme.colors.background);

@@ -35,7 +35,7 @@ export type ArtilleryBoardProps = {
   shot?: BoardShot | null;
   practiceShot?: BoardShot | null;
   progress: number;
-  styleMode: 'cosmic' | 'neon' | 'retro' | 'realistic';
+  styleMode: 'cosmic' | 'neon' | 'retro' | 'realistic' | 'digital';
   scenery: 'aurora' | 'sunset' | 'crystal' | 'synthwave' | 'forest' | 'coast' | 'alpine' | 'lunar' | 'gasgiant' | 'volcanic';
   onAim?: (angle: number, power: number) => void;
   onTankDoubleTap?: () => void;

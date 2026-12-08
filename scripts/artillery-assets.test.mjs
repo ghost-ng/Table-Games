@@ -18,3 +18,14 @@ test('twenty distinct themed artillery landscapes are distinct and fit the offli
 test('Crater Clash home artwork uses the shared 4:3 card format',async()=>{
  const meta=await sharp(fileURLToPath(new URL('assets/games/crater-clash.webp',root))).metadata();assert.equal(meta.width,640);assert.equal(meta.height,480);
 });
+
+test('Digital Warfare includes five distinct lightweight tactical landscapes and vector sources',async()=>{
+ const hashes=new Set();let total=0;
+ for(const name of ['aurora','sunset','forest','coast','alpine']){
+  const bytes=await readFile(new URL(`assets/artillery/digital-${name}.webp`,root));const meta=await sharp(bytes).metadata();
+  assert.equal(meta.width,1280);assert.equal(meta.height,720);assert.equal(meta.format,'webp');total+=bytes.length;
+  hashes.add(createHash('sha256').update(bytes).digest('hex'));
+  assert.match(await readFile(new URL(`assets/artillery/source/digital-${name}.svg`,root),'utf8'),/<svg/);
+ }
+ assert.equal(hashes.size,5);assert.ok(total<400*1024);
+});

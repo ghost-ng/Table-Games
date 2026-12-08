@@ -27,7 +27,7 @@
     "build:pages": "EXPO_BASE_URL=/Table-Games npm run build",
     "preview": "node scripts/serve.mjs",
     "typecheck": "tsc --noEmit",
-    "assets:artillery": "node scripts/build-artillery-assets.mjs",
+    "assets:artillery": "node scripts/build-artillery-assets.mjs && node scripts/build-digital-artillery-assets.mjs",
     "assets:mahjong": "node scripts/build-mahjong-art.mjs",
     "dictionary:boggle": "node scripts/build-boggle-dictionary.mjs",
     "dictionary:boggle:check": "node scripts/build-boggle-dictionary.mjs --check",

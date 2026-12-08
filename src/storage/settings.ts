@@ -1,7 +1,8 @@
+import type { ThemeName } from '../theme/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface AppSettings {
-  theme: 'retro' | 'arcade' | 'modern';
+  theme: ThemeName;
   adFreeUnlocked: boolean;
   soundEnabled: boolean;
 }

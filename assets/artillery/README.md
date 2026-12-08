@@ -23,3 +23,7 @@ Forest Valley, Coastal Cliffs and Alpine Lake were generated with the built-in i
 ## Planet scenes
 
 Lunar Frontier, Gas Giant Horizon and Volcanic Planet were created using built-in image_gen on 2026-12-06. Source PNGs are source/space-lunar.png, source/space-gasgiant.png and source/space-volcanic.png. Production WebP files use matching names in this directory. Exact prompts are in source/space-prompts.json. The scenes are selectable in Cosmic and Realistic, with matching terrain and cover palettes.
+
+## Digital Warfare
+
+The five digital-*.webp landscapes are original vector illustrations: Nightwatch Basin, Dustline Sector, Green Zone, Harbor Front, and Highland Relay. Editable SVG sources are in source/. Regenerate them with node scripts/build-digital-artillery-assets.mjs (also included in npm run assets:artillery). Graphite/olive ridges, desaturated operational scenery, and faint survey markings match the live armored tanks and tactical terrain renderer. These assets do not use external photographs or third-party game artwork.

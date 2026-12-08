@@ -130,12 +130,17 @@ export function createArtilleryGame(options: ArtilleryOptions): ArtilleryState {
   const sceneRandom = artillerySeededRandom(scene.seed);
   const phase = sceneRandom() * Math.PI * 2;
   const terrain = Array.from({ length: TERRAIN_SAMPLES }, (_, i) => clamp(365 + scene.hillHeight * 1.65 * Math.sin(i / 28 + phase) + scene.roughness * 0.8 * Math.sin(i / 9 + phase * 2), 130, 490));
-  const spawnRandom = artillerySeededRandom(scene.seed ^ 0x51f15e);
-  const positions = teams.map((team, id) => {
-    if (!teamMode) return 100 + id * 800 / (players - 1) + (spawnRandom() - .5) * 120;
-    const count = teams.filter(t => t === team).length;
-    const rank = teams.slice(0, id).filter(t => t === team).length;
-    return (team === 0 ? 60 : 640) + (rank + .3 + spawnRandom() * .4) * 300 / count;
+  const spawnRandom = artillerySeededRandom(Math.imul(scene.seed, 0x9e3779b9) ^ 0x51f15e);
+  // Shuffle slots independently of terrain generation; allies retain their side.
+  const positions:number[]=Array(players).fill(0);
+  const groups=teamMode?[teams.map((t,i)=>t===0?i:-1).filter(i=>i>=0),teams.map((t,i)=>t===1?i:-1).filter(i=>i>=0)]:[teams.map((_,i)=>i)];
+  groups.forEach((ids,side)=>{
+    for(let i=ids.length-1;i>0;i--){const j=Math.floor(spawnRandom()*(i+1));[ids[i],ids[j]]=[ids[j],ids[i]];}
+    ids.forEach((id,slot)=>{
+      const cell=(teamMode?300:920)/ids.length,start=teamMode?(side===0?60:640):40;
+      const inset=teamMode?Math.max(30,cell*.2):40;
+      positions[id]=start+slot*cell+inset+spawnRandom()*(cell-2*inset);
+    });
   });
   // Flat launch pads keep the hull grounded and leave clear space around every barrel.
   positions.forEach(x => { const y = terrainHeight(terrain, x); terrain.forEach((_, i) => { if (Math.abs(i * 5 - x) <= 25) terrain[i] = y; }); });

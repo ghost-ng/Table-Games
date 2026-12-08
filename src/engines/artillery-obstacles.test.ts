@@ -50,7 +50,7 @@ test('seeded mixed cover includes every kind, stays separated and fills requeste
 test('projectiles strike the shared outline of every cover kind', () => {
   for (const kind of kinds) {
     const state = createArtilleryGame({ players: 2, humanCount: 1, scene: { seed: 1, obstacles: 0, wind: 0 } });
-    state.terrain.fill(400); state.tanks.forEach(t => t.y = 391);
+    state.terrain.fill(400); state.tanks.forEach((t,i) => {t.y = 391;t.x=100+i*800;});
     const obstacle = { id: 0, kind, x: 200, y: 230, width: 60, height: 170, hp: 60, maxHp: 60 };
     state.obstacles = [obstacle];
     const impact = traceShot(state, { angle: 5, power: 50, weapon: 'shell' }).explosions[0];

@@ -96,3 +96,25 @@ test('airstrike shield contact drains shield energy without passing through it',
  const result=fireArtilleryShot(state,aim);assert.ok(result.shot.explosions.some(p=>p.y===state.tanks[1].y-40));
  assert.ok(result.state.tanks[1].shield<40);
 });
+
+test('every tank receives randomized slots rather than a fixed player order',()=>{
+ for(const players of [2,3,4]){
+  const ranks=Array.from({length:players},()=>new Set<number>());
+  for(let seed=1;seed<=80;seed++){
+   const s=createArtilleryGame({players,humanCount:1,teamMode:false,scene:{seed}}),sorted=[...s.tanks].sort((a,b)=>a.x-b.x);
+   s.tanks.forEach(t=>ranks[t.id].add(sorted.findIndex(other=>other.id===t.id)));
+   for(let i=1;i<sorted.length;i++)assert.ok(sorted[i].x-sorted[i-1].x>=80);
+  }
+  assert.ok(ranks.every(r=>r.size===players));
+ }
+ const ordering=new Set<number>();for(let seed=1;seed<=80;seed++){const s=createArtilleryGame({players:4,humanCount:1,teamMode:true,scene:{seed}});ordering.add(s.tanks[0].x<s.tanks[2].x?0:2);}
+ assert.equal(ordering.size,2);
+});
+
+test('asymmetric teams retain safe starting separation',()=>{
+ for(const teams of [[0,0,0,1],[0,1,1,1]])for(let seed=1;seed<=80;seed++){
+  const state=createArtilleryGame({players:4,humanCount:1,teamMode:true,teams,scene:{seed}});
+  const sorted=[...state.tanks].sort((a,b)=>a.x-b.x);
+  for(let i=1;i<sorted.length;i++)assert.ok(sorted[i].x-sorted[i-1].x>=60);
+ }
+});

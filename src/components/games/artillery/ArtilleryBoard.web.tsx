@@ -1,3 +1,4 @@
+import {LaunchCountdown} from './LaunchCountdown';
 import { structureCollapseFrame } from '../../../utils/artillery-collapse';
 import {GuidedMissileOverlay} from './GuidedMissileOverlay';
 import {OffscreenProjectiles} from './OffscreenProjectiles';
@@ -561,18 +562,10 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         ctx.shadowColor = '#152333'; ctx.shadowBlur = 3;
         ctx.beginPath(); ctx.arc(target.x, target.y, r, 0, Math.PI * 2); ctx.stroke();
         for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.beginPath(); ctx.moveTo(target.x + Math.cos(a) * (r - tick / 2), target.y + Math.sin(a) * (r - tick / 2)); ctx.lineTo(target.x + Math.cos(a) * (r + tick), target.y + Math.sin(a) * (r + tick)); ctx.stroke(); }
-        if (countdown !== undefined && countdown > 0) {
-          const x = clamp(target.x, 22 / cssScale, W - 22 / cssScale), y = clamp(target.y - r - 20 / cssScale, 16 / cssScale, H - 16 / cssScale);
-          ctx.fillStyle = '#152333'; ctx.fillRect(x - 13 / cssScale, y - 12 / cssScale, 26 / cssScale, 24 / cssScale);
-          ctx.font = `bold ${18 / cssScale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffedb5'; ctx.fillText(String(Math.ceil(countdown)), x, y);
-        }
+
         ctx.restore();
       }
-      if (selectedWeapon === 'hellfire' && !target && drone && !shotInFlight && countdown !== undefined && countdown > 0) {
-        const x = clamp(drone.x, 18 / cssScale, W - 18 / cssScale), y = clamp(drone.y + 24 / cssScale, 16 / cssScale, H - 16 / cssScale);
-        ctx.save(); ctx.fillStyle = '#152333'; ctx.fillRect(x - 13 / cssScale, y - 12 / cssScale, 26 / cssScale, 24 / cssScale);
-        ctx.font = `bold ${18 / cssScale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffedb5'; ctx.fillText(String(Math.ceil(countdown)), x, y); ctx.restore();
-      }
+
       const moon=moonVisualFrame(shot,progress);
       if(moon){
         ctx.save();ctx.font=`900 ${Math.min(24,canvas.getBoundingClientRect().width/18)/cssScale}px ${retro?'monospace':'system-ui'}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=4/cssScale;ctx.strokeStyle='#101827';ctx.strokeText('SHOOTING THE MOON',500,70);ctx.fillStyle='#fff1ac';ctx.fillText('SHOOTING THE MOON',500,70);
@@ -840,6 +833,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
     onPointerUp={event => { if(!panMode && props.onGuidance && props.selectedWeapon==='guided'){props.onGuidance(worldPoint(event));if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);return;} if (panDrag.current?.pointer === event.pointerId) { cancelGesture(); if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); return; } const tap = tankTap.current; if (!tap || tap.pointer !== event.pointerId) return; if (canInteract && !tap.moved && tap.candidate && tap.actor === actorKey && Date.now() - tap.time <= 350 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 8 && hitsActiveTank(event)) { const previous = lastTankTap.current; if (previous && previous.actor === actorKey && Date.now() - previous.time <= 350 && Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= 18) { lastTankTap.current = null; props.onTankDoubleTap?.(); } else lastTankTap.current = { x: event.clientX, y: event.clientY, time: Date.now(), actor: actorKey }; } else { lastTankTap.current = null; if (canInteract && !tap.candidate && !tap.moved && tap.actor === actorKey && Date.now() - tap.time <= 500 && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) <= 8 && props.selectedWeapon === 'hellfire') { const { x, y } = worldPoint(event); if (x >= 0 && x <= W && y >= 0 && y <= H) props.onTarget?.({ x, y }); } } dragging.current = false; tankTap.current = null; if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }}
     onPointerCancel={cancelGesture} onLostPointerCapture={() => { if (dragging.current || panDrag.current) cancelGesture(); }}
   />
+    <LaunchCountdown weapon='hellfire' count={props.selectedWeapon==='hellfire'?props.countdown:undefined} x={props.state.tanks[props.state.current].x} y={props.state.tanks[props.state.current].y-43} bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}}/>
     <GuidedMissileOverlay guided={props.guided} bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}} retro={props.styleMode==='retro'}/>
     <OffscreenProjectiles bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}} points={props.guided?.phase==='flight'?[{id:'guided-live',x:props.guided.x,y:props.guided.y,label:'Guided Missile',color:'#91efff'}]:shotIndicatorPoints(props.shot,props.progress)}/>
     <div role="group" aria-label="Battlefield view" style={{ position: 'absolute', top: props.viewControlsOffset?.top ?? 8, left: props.viewControlsOffset?.left ?? 8, display: 'flex', gap: 3, alignItems: 'center', zIndex: 5 }}>

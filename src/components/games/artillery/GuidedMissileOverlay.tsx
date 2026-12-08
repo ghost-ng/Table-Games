@@ -1,3 +1,4 @@
+import {LaunchCountdown} from './LaunchCountdown';
 import React,{useEffect,useRef,useState} from 'react';
 import {Animated,Platform,View,Text} from 'react-native';
 import type {GuidedVisual} from './useGuidedMissile';
@@ -15,6 +16,6 @@ export function GuidedMissileOverlay({guided,bounds,retro=false}:{guided?:Guided
  {guided.phase==='flight'?<View style={{position:'absolute',top:h,left:w*.15,width:w*.7,height:h*.45,backgroundColor:'#ffca67',borderBottomLeftRadius:retro?0:w/2,borderBottomRightRadius:retro?0:w/2}}/>:null}
  </Animated.View>:<View testID="guided-intercept-flash" accessibilityLabel="Guided missile intercepted" style={{position:'absolute',left:x-22,top:y-22,width:44,height:44,borderRadius:22,borderWidth:3,borderColor:'#fff4bd',backgroundColor:'#ffbb55',opacity:1-guided.interceptProgress,transform:[{scale:.3+guided.interceptProgress*1.5}]}}/>}
  {guided.interceptor&&guided.interceptProgress===undefined?<View testID="guided-air-defense-interceptor" accessibilityLabel="Air defense interceptor" style={{position:'absolute',left:(guided.interceptor.x-bounds.x)*scale-4,top:(guided.interceptor.y-bounds.y)*scale-10,width:8,height:20,borderRadius:4,backgroundColor:'#e9ffff',borderColor:'#448a9b',borderWidth:1,transform:[{rotate:`${Math.atan2(guided.y-guided.interceptor.y,guided.x-guided.interceptor.x)*180/Math.PI+90}deg`}]}}><View style={{position:'absolute',top:19,left:1,width:4,height:12,borderRadius:3,backgroundColor:'#79eaff'}}/></View>:null}
- {guided.phase==='countdown'?<Text testID="guided-countdown" style={{position:'absolute',left:Math.max(0,Math.min(size.width-36,x-18)),top:Math.max(2,y-h/2-32),width:36,textAlign:'center',fontSize:26,lineHeight:30,fontWeight:'900',color:'#fff0a3',textShadowColor:'#102535',textShadowRadius:3}}>{guided.countdown}</Text>:null}
+ {guided.phase==='countdown'?<LaunchCountdown count={guided.countdown} x={guided.x} y={guided.y} bounds={bounds} weapon='guided'/>:null}
  </View>;
 }

@@ -55,6 +55,7 @@ test('AI respects EMP support locks and fires a legal ordinary turn', () => {
 
 test('AI movement preserves fuel on flat ground and selects only legal meaningful improvements', () => {
   const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, obstacles: 0, wind: 0, hillHeight: 0, roughness: 0 } });
+  state.tanks[0].x=100; state.tanks[1].x=900;
   assert.equal(chooseArtilleryMove(state), null);
   state.terrain = state.terrain.map((height, i) => height - Math.min(30, Math.max(0, i * 5 - 100)));
   state.baselineTerrain = [...state.terrain];
@@ -77,7 +78,7 @@ test('AI never chooses the shared airstrike while locked or after another player
 
 test('AI uses a legal drone strike against an enemy behind launch-blocking cover and respects empty ammo', () => {
   const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 600, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
-  state.tanks[1].x = 700;
+  state.tanks[0].x = 100; state.tanks[1].x = 700;
   state.obstacles = [{ id: 0, kind: 'building', x: 145, y: -100, width: 30, height: 465, hp: 60, maxHp: 60 }];
   const before = JSON.stringify(state), aim = chooseArtilleryShot(state, 'hard', () => 0.5);
   assert.equal(aim.weapon, 'hellfire'); assert.deepEqual(aim.target, { x: 700, y: 356 }); assert.ok(aim.droneOrigin && aim.droneOrigin.x>=-40 && aim.droneOrigin.x<=1040); assert.equal(aim.droneOrigin.y,60);
@@ -138,7 +139,7 @@ test('air defense ignores allies and AI does not read hidden enemy defenses when
 
 test('normal AI can use Hellfire to get past blocking cover with imperfect targeting', () => {
   const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 600, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
-  state.tanks[1].x = 700;
+  state.tanks[0].x = 100; state.tanks[1].x = 700;
   state.obstacles = [{ id: 0, kind: 'building', x: 145, y: -100, width: 30, height: 465, hp: 60, maxHp: 60 }];
   const aim = chooseArtilleryShot(state, 'normal', () => .75);
   assert.equal(aim.weapon, 'hellfire'); assert.notEqual(aim.target!.x, state.tanks[1].x);

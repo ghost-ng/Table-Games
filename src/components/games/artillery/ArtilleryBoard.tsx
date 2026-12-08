@@ -1,3 +1,4 @@
+import {LaunchCountdown} from './LaunchCountdown';
 import { structureCollapseFrame, type StructureCollapseFrame } from '../../../utils/artillery-collapse';
 import {GuidedMissileOverlay} from './GuidedMissileOverlay';
 import {OffscreenProjectiles} from './OffscreenProjectiles';
@@ -218,7 +219,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     const borePrevious = shot?.path[bunkerIndex], boreNext = shot?.path[Math.min(bunkerIndex + 1, shot.path.length - 1)];
     const boreTip = borePrevious && boreNext ? { x: borePrevious.x + (boreNext.x - borePrevious.x) * (bunkerAt - bunkerIndex), y: borePrevious.y + (boreNext.y - borePrevious.y) * (bunkerAt - bunkerIndex) } : undefined;
     const effectColor = { guided:'#91efff', shell: '#ffe1a7', burst: '#c7a2ff', quake: '#d4b47c', heavy: '#ff795e', drill: '#c0d28b', emp: '#75e6ff', ricochet: '#d4f56b', airstrike: '#f6b65f', bunker: '#d6b278', shellshock: '#f4dc66', hellfire: '#ffab65', grenade: '#c1cc79' }[weapon];
-    const countdownPosition = target ?? drone;
+
     const projectileSize = weapon === 'heavy' ? 10 : (weapon === 'drill' || weapon === 'bunker') ? 8 : 6;
     useEffect(() => { if (targeting || selectedWeapon==='guided') { clearGesture(); setPanMode(false); } }, [targeting,selectedWeapon]);
     const empDescription = empStatus && empStatus.remainingTurns > 0 ? state.tanks.filter(tank => tank.hp > 0 && empStatus.disabledIds.includes(tank.id)).map(tank => tank.name).join(', ') : '';
@@ -308,7 +309,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     {selectedWeapon === 'hellfire' && target && !shotInFlight ? <View style={{ position: 'absolute', left: target.x * scale - 12, top: target.y * scale - 12, width: 24, height: 24, borderRadius: retro ? 0 : 12, borderWidth: 2, borderColor: '#ffedb5', backgroundColor: '#15233355' }}>
       {[0, 90, 180, 270].map(rotation => <View key={rotation} style={{ position: 'absolute', left: 9, top: -7, width: 2, height: 34, transform: [{ rotate: `${rotation}deg` }] }}><View style={{ height: 7, backgroundColor: '#ffedb5' }}/></View>)}
     </View> : null}
-    {selectedWeapon === 'hellfire' && countdownPosition && !shotInFlight && countdown !== undefined && countdown > 0 ? <Text style={{ position: 'absolute', left: Math.max(0, Math.min(width - 26, countdownPosition.x * scale - 13)), top: Math.max(0, countdownPosition.y * scale + (target ? -43 : 16)), width: 26, height: 24, textAlign: 'center', fontSize: 18, fontWeight: '800', backgroundColor: '#152333', color: '#ffedb5', borderRadius: 4 }}>{Math.ceil(countdown)}</Text> : null}
+
     {moon ? <><Text pointerEvents="none" style={{position:'absolute',top:40*scale,left:0,width,fontSize:Math.min(24,viewportWidth/18),fontWeight:'900',textAlign:'center',color:'#fff1ac',textShadowColor:'#101827',textShadowRadius:3}}>SHOOTING THE MOON</Text>{moon.falling?<View pointerEvents="none" style={{position:'absolute',left:(moon.x-32)*scale,top:(moon.y-32)*scale,width:64*scale,height:64*scale,borderRadius:retro?0:32*scale,backgroundColor:'#d7d8e5',borderColor:'#7d819b',borderWidth:2}}>{[[-10,-12,8],[12,4,10],[-9,15,5],[10,-18,4]].map(([x,y,r],i)=><View key={i} style={{position:'absolute',left:(32+x-r)*scale,top:(32+y-r)*scale,width:r*2*scale,height:r*2*scale,borderRadius:retro?0:r*scale,backgroundColor:'#979bb4'}}/>)}</View>:null}</> : null}
     {shot && progress < impactStart && !(hasBurrow && progress >= 0.42) ? (() => {
       const paths = shot.paths?.length ? shot.paths : [shot.path], length = Math.max(...paths.map(path => path.length));
@@ -384,6 +385,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     }) : null}
     </View>
     </View>
+    <LaunchCountdown weapon='hellfire' count={selectedWeapon==='hellfire'?countdown:undefined} x={originalState.tanks[originalState.current].x} y={originalState.tanks[originalState.current].y-43} bounds={{x:camera.x,y:camera.y,width:1000/camera.zoom,height:560/camera.zoom}}/>
     <GuidedMissileOverlay guided={guided} bounds={{x:camera.x,y:camera.y,width:1000/camera.zoom,height:560/camera.zoom}} retro={retro}/>
     <OffscreenProjectiles bounds={{x:camera.x,y:camera.y,width:1000/camera.zoom,height:560/camera.zoom}} points={guided?.phase==='flight'?[{id:'guided-live',x:guided.x,y:guided.y,label:'Guided Missile',color:'#91efff'}]:shotIndicatorPoints(fullShot,fullProgress)}/>
     <View style={{ position: 'absolute', left: viewControlsOffset?.left ?? 8, top: viewControlsOffset?.top ?? 8, flexDirection: 'row', gap: 3, alignItems: 'center', zIndex: 5 }}>

@@ -1,3 +1,4 @@
+import { shotDisplayFrame, moonVisualFrame } from '../../../utils/artillery-animation';
 import { OVERVIEW_ZOOM, CAMERA_STEP, clampCamera, zoomCamera, sceneryTerrain } from './ArtilleryCamera';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Image, Pressable } from 'react-native';
@@ -106,7 +107,7 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, terrain }: {
   </View>;
 }
 const NativeCover = React.memo(NativeCoverShape);
-export default function ArtilleryBoard({ state: originalState, angle, power, shot, practiceShot, selectedWeapon = practiceShot?.weapon, extendedGuide, drone, droneDirection = 1, airDefenseIntercept, target, targeting, shieldFailure, countdown, empStatus, onTarget, progress, scenery, styleMode, backdropUrl, onAim, onTankDoubleTap, disabled, reducedMotion, viewControlsOffset }: ArtilleryBoardProps) {
+export default function ArtilleryBoard({ state: originalState, angle, power, shot: fullShot, practiceShot, selectedWeapon = practiceShot?.weapon, extendedGuide, drone, droneDirection = 1, airDefenseIntercept, target, targeting, shieldFailure, countdown, empStatus, onTarget, progress: fullProgress, scenery, styleMode, backdropUrl, onAim, onTankDoubleTap, disabled, reducedMotion, viewControlsOffset }: ArtilleryBoardProps) {
     const [electricPhase, setElectricPhase] = useState(0);
     const hasEMP = !!empStatus?.disabledIds.length;
     useEffect(() => {
@@ -115,7 +116,9 @@ export default function ArtilleryBoard({ state: originalState, angle, power, sho
       return () => clearInterval(timer);
     }, [hasEMP, reducedMotion]);
 
-    const { state, description: dodgeDescription } = boardEvasionFrame(originalState, shot, progress, reducedMotion);
+    const { state, description: dodgeDescription } = boardEvasionFrame(originalState, fullShot, fullProgress, reducedMotion);
+    const {shot,progress} = shotDisplayFrame(fullShot,fullProgress);
+    const moon=moonVisualFrame(fullShot,fullProgress);
     const [viewportWidth, setWidth] = useState(600);
     const [camera, setCamera] = useState({ zoom: 1, x: 0, y: 0 });
     const [panMode, setPanMode] = useState(false);
@@ -243,7 +246,7 @@ export default function ArtilleryBoard({ state: originalState, angle, power, sho
         <View style={{ width: 21, height: 4, position: 'absolute', top: 2, left: 17, backgroundColor: color, transformOrigin: 'left center', transform: [{ rotate: `${-rotation}deg` }] }}/>
         <View style={{ width: 26, height: 11, borderTopLeftRadius: retro ? 0 : 9, borderTopRightRadius: retro ? 0 : 9, backgroundColor: color, borderColor: '#eaffff', borderWidth: neon ? 1 : 0, alignItems: 'center' }}><Text style={{ fontSize: 8, color: '#102131', fontWeight: '800' }}>{i + 1}</Text></View>
         <View style={{ width: 35, height: 9, borderRadius: retro ? 0 : 5, backgroundColor: '#101c30', borderColor: color, borderWidth: neon ? 2 : 1 }}/>
-        <Text numberOfLines={1} style={{ color: '#e6f2ff', backgroundColor: '#071225bb', fontSize: 9, width: width < 600 ? 32 : 85, textAlign: 'center', marginTop: 3 }}>{width < 600 ? `${i + 1} ${initials}` : tank.name}</Text>
+        <Text numberOfLines={1} style={{ color: '#e6f2ff', backgroundColor: '#071225bb', fontSize: 9, width: width < 600 ? 32 : 85, textAlign: 'center', marginTop: 3 }}>{width < 600 ? initials : tank.name}</Text>
         {state.teamMode && width >= 600 ? <Text style={{ color, fontSize: 9, fontWeight: '700' }}>TEAM {(tank.team ?? i % 2) + 1}</Text> : null}
       </View>;
         })}
@@ -252,7 +255,7 @@ export default function ArtilleryBoard({ state: originalState, angle, power, sho
         const start = points[segment], dx = (p.x - start.x) * scale, dy = (p.y - start.y) * scale * .65, length = Math.hypot(dx, dy);
         return <View key={`${strand}-${segment}`} pointerEvents="none" style={{ position: 'absolute', left: (tank.x + start.x) * scale + dx / 2 - length / 2, top: (tank.y - 8 + start.y * .65) * scale + dy / 2, width: length, height: 1.2, backgroundColor: strand % 3 ? '#8bf3ff' : '#c5a6ff', transform: [{ rotate: `${Math.atan2(dy, dx) * 180 / Math.PI}deg` }] }}/>;
       }))}
-      <Text style={{ position: 'absolute', left: Math.max(2, Math.min(width - 122, tank.x * scale - 60)), top: Math.max(2, tank.y * scale - 72), width: 120, height: 30, fontSize: 14, lineHeight: 27, fontWeight: '800', textAlign: 'center', color: '#082338', backgroundColor: '#75e6ff', borderWidth: 2, borderColor: '#082338', borderRadius: retro ? 0 : 3 }}>EMP · {tank.empTurns ?? empStatus.remainingTurns} TURN{(tank.empTurns ?? empStatus.remainingTurns) === 1 ? '' : 'S'}</Text>
+      <Text style={{ position: 'absolute', left: Math.max(2, Math.min(width - 122, tank.x * scale - 60)), top: Math.min(width * 560 / 1000 - 32, (tank.y + 32) * scale), width: 120, height: 30, fontSize: 14, lineHeight: 27, fontWeight: '800', textAlign: 'center', color: '#082338', backgroundColor: '#75e6ff', borderWidth: 2, borderColor: '#082338', borderRadius: retro ? 0 : 3 }}>EMP · {tank.empTurns ?? empStatus.remainingTurns} TURN{(tank.empTurns ?? empStatus.remainingTurns) === 1 ? '' : 'S'}</Text>
     </React.Fragment>) : null}
     {airDefenseIntercept ? (() => {
       const { drone: d, missile: m, phase } = airDefenseIntercept;
@@ -281,6 +284,7 @@ export default function ArtilleryBoard({ state: originalState, angle, power, sho
       {[0, 90, 180, 270].map(rotation => <View key={rotation} style={{ position: 'absolute', left: 9, top: -7, width: 2, height: 34, transform: [{ rotate: `${rotation}deg` }] }}><View style={{ height: 7, backgroundColor: '#ffedb5' }}/></View>)}
     </View> : null}
     {selectedWeapon === 'hellfire' && countdownPosition && !shotInFlight && countdown !== undefined && countdown > 0 ? <Text style={{ position: 'absolute', left: Math.max(0, Math.min(width - 26, countdownPosition.x * scale - 13)), top: Math.max(0, countdownPosition.y * scale + (target ? -43 : 16)), width: 26, height: 24, textAlign: 'center', fontSize: 18, fontWeight: '800', backgroundColor: '#152333', color: '#ffedb5', borderRadius: 4 }}>{Math.ceil(countdown)}</Text> : null}
+    {moon ? <><Text pointerEvents="none" style={{position:'absolute',top:40*scale,left:0,width,fontSize:Math.min(24,viewportWidth/18),fontWeight:'900',textAlign:'center',color:'#fff1ac',textShadowColor:'#101827',textShadowRadius:3}}>SHOOTING THE MOON</Text>{moon.falling?<View pointerEvents="none" style={{position:'absolute',left:(moon.x-32)*scale,top:(moon.y-32)*scale,width:64*scale,height:64*scale,borderRadius:retro?0:32*scale,backgroundColor:'#d7d8e5',borderColor:'#7d819b',borderWidth:2}}>{[[-10,-12,8],[12,4,10],[-9,15,5],[10,-18,4]].map(([x,y,r],i)=><View key={i} style={{position:'absolute',left:(32+x-r)*scale,top:(32+y-r)*scale,width:r*2*scale,height:r*2*scale,borderRadius:retro?0:r*scale,backgroundColor:'#979bb4'}}/>)}</View>:null}</> : null}
     {shot && progress < impactStart && !(hasBurrow && progress >= 0.42) ? (() => {
       const paths = shot.paths?.length ? shot.paths : [shot.path], length = Math.max(...paths.map(path => path.length));
       const at = weapon === 'bunker' ? bunkerIndex : Math.floor(Math.min(1, progress / flightEnd) * (length - 1));

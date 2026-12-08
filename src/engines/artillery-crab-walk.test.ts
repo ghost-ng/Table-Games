@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { activateArtilleryCrabWalk, artilleryTankContact, createArtilleryGame, fireArtilleryShot, nextArtilleryRound, traceShot, type ArtilleryAim } from './artillery';
-const flat=(practice=false)=>createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,hillHeight:0,roughness:0,obstacles:0,wind:0}});
+const flat=(practice=false)=> { const state=createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,hillHeight:0,roughness:0,obstacles:0,wind:0}}); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 function targetState(weapon:ArtilleryAim['weapon']='shell') {
  const state=flat(),aim:ArtilleryAim={angle:45,power:40,weapon,target:{x:600,y:356},droneOrigin:{x:500,y:60}};
  const impact=traceShot(state,aim).explosions[0];state.tanks[1].x=impact.x;state.current=1;

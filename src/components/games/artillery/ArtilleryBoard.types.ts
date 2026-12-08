@@ -1,3 +1,4 @@
+import { createShotPlayback } from '../../../utils/artillery-animation';
 export type BoardTank = {
   id: string | number;
   name: string;
@@ -11,7 +12,7 @@ export type BoardTank = {
 };
 
 export type BoardObstacle = { id: string | number; kind?: 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble' | 'house' | 'wreckage'; houseStyle?: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number };
-export type BoardShot = { evasions?: { tankId: number; from: { x: number; y: number }; to: { x: number; y: number }; pathIndex: number; triggerIndex: number; triggerProgress: number }[]; weapon?: 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire' | 'grenade'; fuseDurationMs?: number; droneOrigin?: { x: number; y: number }; target?: { x: number; y: number }; guidanceEndIndex?: number; splitPoint?: { x: number; y: number }; splitIndex?: number; burrowStartIndex?: number; burrowStart?: { x: number; y: number }; path: { x: number; y: number }[]; paths?: { x: number; y: number }[][]; explosions: { x: number; y: number; radius: number }[]; shockwaves?: { x: number; y: number; radius: number }[]; bounces?: { x: number; y: number }[]; message?: string };
+export type BoardShot = { moon?: {x:number;y:number}; evasions?: { tankId: number; from: { x: number; y: number }; to: { x: number; y: number }; pathIndex: number; triggerIndex: number; triggerProgress: number }[]; weapon?: 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire' | 'grenade'; fuseDurationMs?: number; droneOrigin?: { x: number; y: number }; target?: { x: number; y: number }; guidanceEndIndex?: number; splitPoint?: { x: number; y: number }; splitIndex?: number; burrowStartIndex?: number; burrowStart?: { x: number; y: number }; path: { x: number; y: number }[]; paths?: { x: number; y: number }[][]; explosions: { x: number; y: number; radius: number }[]; shockwaves?: { x: number; y: number; radius: number }[]; bounces?: { x: number; y: number }[]; message?: string };
 
 export type ArtilleryBoardProps = {
   state: { terrain: number[]; tanks: BoardTank[]; current: number; wind: number; round: number; revision: number; turn: number; phase: 'aim' | 'over'; winner: unknown; teamMode?: boolean; obstacles?: BoardObstacle[]; scene?: { seed: number } };
@@ -44,12 +45,16 @@ export type ArtilleryBoardProps = {
 // Use recorded endpoints rather than offsets: committed state may already contain the dodge.
 export function boardEvasionFrame(state: ArtilleryBoardProps['state'], shot: BoardShot | null | undefined, progress: number, reducedMotion?: boolean) {
   if (!shot?.evasions?.length) return { state, description: '' };
-  const flightEnd = shot.weapon === 'emp' ? .55 : shot.weapon === 'bunker' ? .73 : .78;
+  const flightEnd = shot.weapon === 'airstrike' ? 1 : shot.weapon === 'emp' ? .55 : shot.weapon === 'bunker' ? .73 : .78;
   const dodging: string[] = [];
   const tanks = state.tanks.map(tank => {
     const dodge = shot.evasions!.find(event => event.tankId === tank.id);
     if (!dodge) return tank;
     let start = dodge.triggerProgress * flightEnd;
+    if(shot.weapon==='airstrike' && (shot.paths?.length??0)>=6){
+      const firstPaths=shot.paths!.slice(0,3),first=createShotPlayback({...shot,path:firstPaths[1],paths:firstPaths,explosions:shot.explosions.slice(0,3)});
+      start=((dodge.pathIndex>=3?first.durationMs+250:0)+dodge.triggerIndex*14)/createShotPlayback(shot).durationMs;
+    }
     if (shot.weapon === 'bunker' && shot.burrowStart && shot.burrowStartIndex !== undefined) {
       const entry = shot.burrowStartIndex;
       start = dodge.triggerIndex <= entry

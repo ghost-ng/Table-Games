@@ -29,3 +29,16 @@ test('grenade flight and rolling share a five-second fuse before the blast',()=>
  assert.equal(grenade.progressAt(5000),.8);
  assert.equal(grenade.progressAt(grenade.durationMs),1);
 });
+
+
+test('airstrike plays two distinct bursts without slowing missile flight',async()=>{
+ const {shotDisplayFrame}=await import('./artillery-animation');
+ const paths=Array.from({length:6},(_,i)=>path(50).map(p=>({...p,x:p.x+i*100})));
+ const shot={weapon:'airstrike' as const,path:paths[1],paths,explosions:paths.map(p=>({...p[p.length-1],radius:24}))};
+ const single=createShotPlayback({...shot,paths:paths.slice(0,3),explosions:shot.explosions.slice(0,3)}),both=createShotPlayback(shot);
+ assert.equal(both.durationMs,single.durationMs*2+250);
+ const first=shotDisplayFrame(shot,both.progressAt(200)),second=shotDisplayFrame(shot,both.progressAt(single.durationMs+250+200));
+ assert.equal(first.burst,0);assert.equal(second.burst,1);assert.equal(first.progress,second.progress);
+ assert.deepEqual(first.shot?.paths,paths.slice(0,3));assert.deepEqual(second.shot?.paths,paths.slice(3));
+ assert.equal(both.progressAt(both.durationMs),1);
+});

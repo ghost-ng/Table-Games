@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARTILLERY_WEAPON_ORDER, createArtilleryGame, fireArtilleryShot, hasArtilleryWeapon, nextArtilleryRound, terrainHeight, traceShot } from './artillery';
 import { chooseArtilleryShot } from '../ai/artillery-ai';
-const flat = (practice=false) => createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,hillHeight:0,roughness:0,wind:0,obstacles:0}});
+const flat = (practice=false) => { const state=createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,hillHeight:0,roughness:0,wind:0,obstacles:0}}); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 const aim={angle:45,power:40,weapon:'grenade' as const};
 
 test('grenade has a deterministic five-second fuse and 301 uniformly timed positions',()=>{
@@ -16,17 +16,28 @@ test('grenade has a deterministic five-second fuse and 301 uniformly timed posit
  assert.ok(shot.path.slice(landing).every(p=>p.y===362));
 });
 
-test('solid cover stops a rolling grenade while the rest of its fuse continues',()=>{
- const state=flat(), free=traceShot(state,aim), landing=free.path.findIndex(p=>p.y===362);
+test('solid cover ricochets a rolling grenade without resetting or shortening its fuse',()=>{
+ const state=flat(),free=traceShot(state,aim),landing=free.path.findIndex(p=>p.y===362);
  const obstacleX=free.path[landing].x+45;
  state.obstacles=[{id:0,kind:'building',x:obstacleX,y:325,width:20,height:40,hp:60,maxHp:60}];
- const shot=traceShot(state,aim), end=shot.path[300];
- assert.ok(end.x<=obstacleX);assert.ok(end.x>free.path[landing].x);
- const stopped=shot.path.findIndex((p,i)=>i>landing&&p.x===end.x&&p.y===end.y);
- assert.ok(stopped>landing&&stopped<299);assert.ok(shot.path.slice(stopped).every(p=>p.x===end.x&&p.y===end.y));
+ const shot=traceShot(state,aim);
+ assert.ok(shot.bounces?.length);const bounce=shot.bounces![0];
+ assert.ok(shot.path.some((p,i)=>i>landing&&p.x<shot.path[i-1].x));
+ assert.ok(shot.path[300].x < bounce.x-10);
+ assert.ok(shot.path.every(p=>p.x<obstacleX-9));
  assert.equal(shot.fuseDurationMs,5000);assert.equal(shot.path.length,301);
- assert.equal(state.obstacles[0].hp,60);assert.ok(fireArtilleryShot(state,aim).state.obstacles[0].hp<60);
+ assert.deepEqual(shot.explosions[0],{...shot.path[300],radius:38});assert.equal(state.obstacles[0].hp,60);
  state.obstacles[0].hp=0;assert.deepEqual(traceShot(state,aim).path,free.path);
+});
+
+test('airborne grenades rebound from a roof and continue toward their timed explosion',()=>{
+ const state=flat(),free=traceShot(state,{...aim,angle:70,power:50});
+ const descent=free.path.findIndex((p,i)=>i>1&&p.y>free.path[i-1].y&&p.y>300);
+ const point=free.path[descent];
+ state.obstacles=[{id:0,kind:'building',x:point.x,y:point.y+5,width:40,height:365-point.y-5,hp:60,maxHp:60}];
+ const shot=traceShot(state,{...aim,angle:70,power:50});assert.ok(shot.bounces?.length);
+ const bounce=shot.bounces![0];assert.ok(shot.path.some((p,i)=>i>descent-10&&p.y<bounce.y-5&&p.y<shot.path[i-1].y));
+ assert.equal(shot.path.length,301);assert.equal(shot.fuseDurationMs,5000);
 });
 
 test('terrain slope changes grenade rolling motion and an offworld fuse misses',()=>{

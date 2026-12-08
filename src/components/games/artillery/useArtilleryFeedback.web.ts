@@ -27,7 +27,9 @@ export function useArtilleryFeedback(options:FeedbackOptions):FeedbackController
   const now=audio.currentTime;
   const tone=(start:number,end:number,duration:number,delay=0,type:OscillatorType='triangle',level=.6)=>{const osc=audio.createOscillator(),gain=audio.createGain();osc.type=type;osc.frequency.setValueAtTime(start,now+delay);osc.frequency.exponentialRampToValueAtTime(Math.max(20,end),now+delay+duration);gain.gain.setValueAtTime(.001,now+delay);gain.gain.exponentialRampToValueAtTime(level,now+delay+.008);gain.gain.exponentialRampToValueAtTime(.001,now+delay+duration);osc.connect(gain);gain.connect(out);osc.start(now+delay);osc.stop(now+delay+duration+.01);osc.onended=()=>{osc.disconnect();gain.disconnect();};};
   try{
-   if(event==='fire'){if(weapon==='emp')tone(280,1600,.18,0,'sine');else if(weapon==='ricochet')tone(600,240,.11,0,'square',.25);else tone(weapon==='heavy'?95:180,35,.14,0,'triangle');}
+   if(event==='countdown')tone(660,660,.13,0,'sine',.5);
+   else if(event==='launch'){tone(880,1320,.28,0,'triangle',.5);}
+   else if(event==='fire'){if(weapon==='emp')tone(280,1600,.18,0,'sine');else if(weapon==='ricochet')tone(600,240,.11,0,'square',.25);else tone(weapon==='heavy'?95:180,35,.14,0,'triangle');}
    else if(event==='impact'){
     if(weapon==='emp'){tone(1300,350,.22,0,'sine',.5);tone(900,250,.24,.035,'sine',.3);}
     else {const noise=audio.createBuffer(1,Math.ceil(audio.sampleRate*.22),audio.sampleRate),data=noise.getChannelData(0);for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*(1-i/data.length);const source=audio.createBufferSource(),filter=audio.createBiquadFilter(),gain=audio.createGain();source.buffer=noise;filter.type='lowpass';filter.frequency.value=weapon==='heavy'?450:1100;gain.gain.setValueAtTime(.55,now);gain.gain.exponentialRampToValueAtTime(.001,now+.22);source.connect(filter);filter.connect(gain);gain.connect(out);source.start();source.onended=()=>{source.disconnect();filter.disconnect();gain.disconnect();};tone(80,30,.2,0,'sine',.4);}

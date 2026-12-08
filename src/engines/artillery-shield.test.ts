@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { activateShield, createArtilleryGame, fireArtilleryShot, nextArtilleryRound, resolveArtilleryDroneInterception, skipArtilleryTurn } from './artillery';
-const flat=()=>createArtilleryGame({players:2,humanCount:2,scene:{seed:1,obstacles:0,wind:0,hillHeight:0,roughness:0}});
+const flat=()=> { const state=createArtilleryGame({players:2,humanCount:2,scene:{seed:1,obstacles:0,wind:0,hillHeight:0,roughness:0}}); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 const miss={angle:45,power:100,weapon:'shell' as const};
 
 test('shield activation preserves the turn and shield expires after five completed turns',()=>{
@@ -47,7 +47,7 @@ test('EMP immunity lasts through the fifth shield turn and ends when it expires'
  assert.equal(protectedResult.tanks[0].hp,150);assert.equal(protectedResult.tanks[0].empTurns,0);assert.equal(protectedResult.tanks[0].shieldTurns,0);
  protectedResult.current=1;
  const exposed=fireArtilleryShot(protectedResult,emp).state;
- assert.ok(exposed.tanks[0].hp<150);assert.equal(exposed.tanks[0].empTurns,3);
+ assert.ok(exposed.tanks[0].hp<150);assert.equal(exposed.tanks[0].empTurns,2);
 });
 
 test('cancelled drone turn expires shields once; post-release wreckage does not spend another turn',()=>{
@@ -56,4 +56,43 @@ test('cancelled drone turn expires shields once; post-release wreckage does not 
  const cancelled=resolveArtilleryDroneInterception(state,{x:400,y:60});assert.equal(cancelled.tanks[0].shield,0);assert.equal(cancelled.tanks[0].shieldTurns,0);
  const armed=activateShield(flat()),crashed=resolveArtilleryDroneInterception(armed,{x:400,y:60},false);
  assert.equal(crashed.tanks[0].shieldTurns,5);assert.equal(crashed.tanks[0].shield,50);assert.equal(crashed.turn,armed.turn);
+});
+
+
+test('active shields intercept swept projectiles at the visible dome', async()=>{
+ const {artilleryTankContact}=await import('./artillery');const tank=flat().tanks[1];tank.shield=50;
+ const hit=artilleryTankContact(tank,{x:tank.x,y:tank.y-100},{x:tank.x,y:tank.y});
+ assert.ok(hit);assert.equal(hit.y,tank.y-40);
+ tank.shield=0;const bare=artilleryTankContact(tank,{x:tank.x,y:tank.y-100},{x:tank.x,y:tank.y});assert.ok(bare&&bare.y>hit.y);
+});
+
+test('spawn positions vary between seeds and rounds while keeping allies on their side',()=>{
+ const make=(seed:number)=>createArtilleryGame({players:4,humanCount:2,scene:{seed,obstacles:6}});
+ const a=make(1),b=make(2);assert.notDeepEqual(a.tanks.map(t=>t.x),b.tanks.map(t=>t.x));
+ a.phase='over';assert.notDeepEqual(nextArtilleryRound(a).tanks.map(t=>t.x),a.tanks.map(t=>t.x));
+ for(const players of [2,3,4]) {const first=createArtilleryGame({players,humanCount:1,teamMode:false,scene:{seed:1}}),second=createArtilleryGame({players,humanCount:1,teamMode:false,scene:{seed:2}});assert.notDeepEqual(first.tanks.map(t=>t.x),second.tanks.map(t=>t.x));}
+ for(let seed=1;seed<=30;seed++) {const state=make(seed);for(const t of state.tanks){assert.ok(t.x>35&&t.x<965);assert.equal(t.x<500,t.team===0);for(const other of state.tanks)if(t.id!==other.id)assert.ok(Math.abs(t.x-other.x)>=60);}}
+});
+
+
+test('payload families detonate on shields instead of penetrating or drilling through them', async()=>{
+ const {traceShot}=await import('./artillery');
+ for(const weapon of ['shell','burst','heavy','drill','bunker','ricochet','emp','hellfire','grenade','shellshock'] as const){
+  const state=flat(),aim={angle:45,power:40,weapon,target:{x:650,y:365},droneOrigin:{x:300,y:60}};
+  const original=traceShot(state,aim),path=original.paths?.[0]??original.path;
+  const point=path.find((p,i)=>i>4&&p.x>180&&p.x<750&&p.y<300&&p.y>80&&(!original.splitPoint||i>(original.splitIndex??0)));
+  assert.ok(point,weapon);const tank=state.tanks[1];tank.x=point.x;tank.y=point.y+40;tank.shield=50;tank.shieldTurns=5;
+  const shot=traceShot(state,aim);
+  assert.ok(shot.explosions.some(p=>Math.abs(Math.hypot(p.x-tank.x,p.y-(tank.y-8))-32)<1e-5&&p.y<=tank.y-8),weapon);
+  if(weapon==='bunker')assert.equal(shot.burrowStart,undefined);
+  if(weapon==='grenade')assert.ok(shot.fuseDurationMs!<5000);
+ }
+});
+
+test('airstrike shield contact drains shield energy without passing through it',async()=>{
+ const {traceShot}=await import('./artillery');const state=flat();state.airstrike.unlocked=true;
+ const aim={angle:90,power:50,weapon:'airstrike' as const},preview=traceShot(state,aim);
+ state.tanks[1].x=preview.explosions[0].x;state.tanks[1].shield=50;state.tanks[1].shieldTurns=5;
+ const result=fireArtilleryShot(state,aim);assert.ok(result.shot.explosions.some(p=>p.y===state.tanks[1].y-40));
+ assert.ok(result.state.tanks[1].shield<40);
 });

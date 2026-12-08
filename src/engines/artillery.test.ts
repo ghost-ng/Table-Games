@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getArtilleryDronePosition, ARTILLERY_DRONE_PASS_SECONDS, createArtilleryGame, hasArtilleryWeapon, skipArtilleryTurn, ARTILLERY_START_HEALTH, generateArtilleryBotNames, expireArtilleryEMPWindow, advanceArtilleryWind, ARTILLERY_WEAPON_ORDER, fireArtilleryShot, activateShield, nextArtilleryRound, traceShot, type ArtilleryState } from './artillery';
 const game = () => createArtilleryGame({ teamMode: false, scene: { obstacles: 0 }, players: 2, humanCount: 1, rng: () => 0.5 });
-function flat(): ArtilleryState { const s = game(); s.terrain.fill(400); s.wind = 0; s.tanks.forEach(t => t.y = 391); return s; }
+function flat(): ArtilleryState { const s = game(); s.terrain.fill(400); s.wind = 0; s.tanks.forEach((t,i) => {t.y = 391;t.x=100+i*800/(s.tanks.length-1);}); return s; }
 const aim = { angle: 45, power: 50, weapon: 'shell' as const };
 test('seeded battlefield is reproducible and setup rejects invalid counts and random sources', () => {
   assert.deepEqual(game(), game());
@@ -71,10 +71,10 @@ test('team setup groups default allies on opposite sides with clear launch pads'
   const state = createArtilleryGame({ players: 4, humanCount: 1, scene: { seed: 42, obstacles: 6 } });
   assert.equal(state.teamMode, true);
   assert.deepEqual(state.tanks.map(t => t.team), [0, 1, 0, 1]);
-  assert.deepEqual(state.tanks.map(t => t.x), [90, 770, 230, 910]);
+  assert.ok(state.tanks.every(t => (t.x < 500) === (t.team === 0)));
   assert.equal(state.obstacles.length, 6);
   state.obstacles.forEach(o => {
-    assert.equal(o.hp, 60); assert.equal(o.maxHp, 60);
+    assert.equal(o.hp,o.maxHp);assert.ok(o.kind==='mountain'?o.hp>=120:o.hp===60);
     state.tanks.forEach(t => assert.ok(Math.abs(t.x - o.x) >= o.width / 2 + 45));
   });
   const custom = createArtilleryGame({ players: 4, humanCount: 2, teams: [1, 0, 0, 1], scene: { seed: 42 } });
@@ -124,7 +124,7 @@ test('turn limit ranks team total HP without passive damage', () => {
   assert.equal(draw.winner, null); assert.equal(draw.winningTeam, null);
 });
 
-test('solid cover intercepts shots, absorbs blast damage and leaves low rubble when destroyed', () => {
+test('solid cover intercepts shots, absorbs blast damage and leaves proportional rubble that still blocks shots', () => {
   const state = flat(); state.obstacles = [{ kind: 'rock', id: 0, x: 200, y: 230, width: 30, height: 170, hp: 60, maxHp: 60 }];
   const shot = { angle: 5, power: 50, weapon: 'shell' as const };
   const impact = traceShot(state, shot).explosions[0];
@@ -134,7 +134,7 @@ test('solid cover intercepts shots, absorbs blast damage and leaves low rubble w
   after.current = 0;
   const destroyed = fireArtilleryShot(after, shot).state; assert.equal(destroyed.obstacles[0].kind, 'rubble'); assert.equal(destroyed.obstacles[0].hp, 30);
   destroyed.current = 0; const beyond = traceShot(destroyed, shot).explosions[0];
-  assert.ok(beyond.x > 215);
+  assert.ok(beyond.x >= 185 && beyond.x <= 215);
 });
 
 test('new rounds preserve team assignment and scene dials while advancing seed reproducibly', () => {
@@ -145,7 +145,7 @@ test('new rounds preserve team assignment and scene dials while advancing seed r
   assert.deepEqual(next.tanks.map(t => t.team), state.tanks.map(t => t.team));
   assert.deepEqual({ ...next.scene, seed: 57 }, state.scene); assert.notEqual(next.scene.seed, 57);
   assert.equal(next.tanks[2].wins, 3); assert.equal(next.winningTeam, null); assert.equal(next.winner, null);
-  assert.ok(next.obstacles.every(o => o.hp === 60));
+  assert.ok(next.obstacles.every(o => o.hp === o.maxHp));
 });
 
 test('one human can play either a solo duel or team match with an AI ally', () => {
@@ -232,13 +232,13 @@ test('clock-based wind requests cannot change weather or revision', () => {
 function empTarget(): ArtilleryState { const state = flat(); state.tanks[1].x = 140; state.tanks[1].shield = 0; return state; }
 const empAim = { angle: 90, power: 10, weapon: 'emp' as const };
 
-test('EMP deals modest damage and disables support for three victim turns without a bonus shot', () => {
+test('EMP deals modest damage and disables support for two victim turns without a bonus shot', () => {
   const initial = empTarget(), before = JSON.stringify(initial);
   const result = fireArtilleryShot(initial, empAim), stunned = result.state;
   assert.equal(stunned.empWindow, undefined); assert.equal(stunned.current, 1); assert.equal(stunned.turn, 1);
-  assert.equal(stunned.tanks[1].empTurns, 3); assert.equal(stunned.tanks[0].empTurns, 0);
+  assert.equal(stunned.tanks[1].empTurns, 2); assert.equal(stunned.tanks[0].empTurns, 0);
   assert.ok(stunned.tanks[1].hp < initial.tanks[1].hp); assert.equal(stunned.tanks[0].hp, ARTILLERY_START_HEALTH - 24);
-  assert.match(result.shot.message, /until each affected enemy finishes three turns/);
+  assert.match(result.shot.message, /until each affected enemy finishes two turns/);
   assert.equal(JSON.stringify(initial), before);
   stunned.airstrike.unlocked = true;
   for (const weapon of ['hellfire', 'airstrike'] as const) {
@@ -248,23 +248,22 @@ test('EMP deals modest damage and disables support for three victim turns withou
   }
   assert.equal(hasArtilleryWeapon(stunned, 'emp'), true); assert.equal(hasArtilleryWeapon(stunned, 'shell'), true);
   const fired = fireArtilleryShot(stunned, { angle: 45, power: 100, weapon: 'shell' }).state;
-  assert.equal(fired.tanks[1].empTurns, 2); assert.equal(fired.current, 0);
-  let timeout = skipArtilleryTurn(stunned); assert.equal(timeout.tanks[1].empTurns, 2);
+  assert.equal(fired.tanks[1].empTurns, 1); assert.equal(fired.current, 0);
+  let timeout = skipArtilleryTurn(stunned); assert.equal(timeout.tanks[1].empTurns, 1);
   timeout.current = 1; assert.equal(hasArtilleryWeapon(timeout, 'hellfire'), false);
-  timeout = skipArtilleryTurn(timeout); assert.equal(timeout.tanks[1].empTurns, 1);
-  timeout.current = 1; timeout = skipArtilleryTurn(timeout); assert.equal(timeout.tanks[1].empTurns, 0);
+  timeout = skipArtilleryTurn(timeout); assert.equal(timeout.tanks[1].empTurns, 0);
   timeout.current = 1; assert.equal(hasArtilleryWeapon(timeout, 'hellfire'), true); assert.equal(hasArtilleryWeapon(timeout, 'airstrike'), true);
 });
 
 test('multiple EMP victims retain disruption independently through other players turns', () => {
   let state = createArtilleryGame({ players: 4, humanCount: 4, teamMode: false, scene: { seed: 1, obstacles: 0, hillHeight: 0, roughness: 0, wind: 0 } });
-  state.tanks[1].x = 140; state.tanks[2].x = 160; state.tanks[3].x = 800;
+  state.tanks[0].x = 100; state.tanks[1].x = 140; state.tanks[2].x = 160; state.tanks[3].x = 800;
   state = fireArtilleryShot(state, empAim).state;
-  assert.deepEqual(state.tanks.map(t => t.empTurns), [0,3,3,0]);
+  assert.deepEqual(state.tanks.map(t => t.empTurns), [0,2,2,0]);
   assert.equal(expireArtilleryEMPWindow(state, 999999999), state);
-  state = skipArtilleryTurn(state); assert.equal(state.current, 2); assert.deepEqual(state.tanks.map(t => t.empTurns), [0,2,3,0]);
+  state = skipArtilleryTurn(state); assert.equal(state.current, 2); assert.deepEqual(state.tanks.map(t => t.empTurns), [0,1,2,0]);
   state = fireArtilleryShot(state, { angle: 45, power: 100, weapon: 'shell' }).state;
-  assert.equal(state.current, 3); assert.deepEqual(state.tanks.map(t => t.empTurns), [0,2,2,0]);
+  assert.equal(state.current, 3); assert.deepEqual(state.tanks.map(t => t.empTurns), [0,1,1,0]);
 });
 
 test('EMP misses, self-only hits and friendly hits do not disrupt tanks', () => {
@@ -281,17 +280,17 @@ test('new rounds reset EMP disruption and defeated enemies receive no disruption
   const won = fireArtilleryShot(team, empAim).state;
   assert.equal(won.phase, 'over'); assert.equal(won.winningTeam, 0); assert.equal(won.tanks[1].empTurns, 0);
   const stale = fireArtilleryShot(empTarget(), empAim).state; stale.phase = 'over';
-  assert.equal(stale.tanks[1].empTurns, 3);
+  assert.equal(stale.tanks[1].empTurns, 2);
   const fresh = nextArtilleryRound(stale); assert.ok(fresh.tanks.every(t => t.empTurns === 0));
 });
 
 test('EMP counters reject invalid state and weather does not clear disruption', () => {
-  for (const turns of [NaN, Infinity, -1, 0.5, 4]) {
+  for (const turns of [NaN, Infinity, -1, 0.5, 3, 4]) {
     const state = flat(); state.tanks[0].empTurns = turns;
     assert.throws(() => fireArtilleryShot(state, empAim), /EMP/);
   }
   const state = fireArtilleryShot(empTarget(), empAim).state;
-  assert.equal(advanceArtilleryWind(state), state); assert.equal(state.tanks[1].empTurns, 3);
+  assert.equal(advanceArtilleryWind(state), state); assert.equal(state.tanks[1].empTurns, 2);
 });
 
 test('bot callsigns are unique, seeded, varied and preserved across rounds', () => {
@@ -311,8 +310,8 @@ test('bot callsigns are unique, seeded, varied and preserved across rounds', () 
   assert.deepEqual(custom.terrain, state.terrain); assert.deepEqual(custom.obstacles, state.obstacles); assert.equal(custom.wind, state.wind);
 });
 
-test('a high arc passes above the viewport and returns under gravity without bouncing', () => {
-  const state = flat(), aim = { angle: 90, power: 100, weapon: 'shell' as const };
+test('a high arc passes above the viewport and returns under gravity after the moon has fallen', () => {
+  const state = flat();state.moonFallen=true;const aim = { angle: 90, power: 100, weapon: 'shell' as const };
   const shot = traceShot(state, aim), ys = shot.path.map(point => point.y);
   assert.ok(Math.min(...ys) < -1000); assert.equal(shot.explosions.length, 1);
   const apex = ys.indexOf(Math.min(...ys));
@@ -359,10 +358,10 @@ test('any remaining shield blocks enemy EMP damage and disables without extra sh
 
 test('a mixed EMP blast disables only unshielded surviving enemies until their turn ends', () => {
   const state = createArtilleryGame({ players: 3, humanCount: 1, teamMode: false, scene: { seed: 1, obstacles: 0, hillHeight: 0, roughness: 0, wind: 0 } });
-  state.tanks[0].x = 100; state.tanks[1].x = 140; state.tanks[2].x = 160; state.tanks[1].shield = 50; state.tanks[1].shieldTurns = 5;
+  state.tanks[0].x = 100; state.tanks[0].x = 100; state.tanks[1].x = 140; state.tanks[2].x = 160; state.tanks[1].shield = 50; state.tanks[1].shieldTurns = 5;
   const result = fireArtilleryShot(state, empAim, state.revision, { now: 2000 }).state;
   assert.equal(result.tanks[1].hp, ARTILLERY_START_HEALTH); assert.equal(result.tanks[1].shield, 40);
-  assert.ok(result.tanks[2].hp < ARTILLERY_START_HEALTH); assert.deepEqual(result.tanks.map(t => t.empTurns), [0,0,3]);
+  assert.ok(result.tanks[2].hp < ARTILLERY_START_HEALTH); assert.deepEqual(result.tanks.map(t => t.empTurns), [0,0,2]);
   assert.equal(expireArtilleryEMPWindow(result, 26999), result); assert.equal(expireArtilleryEMPWindow(result, 27000).empWindow, undefined);
   const direct = fireArtilleryShot(flat(), empAim, undefined, { now: 1000 }).state; assert.equal(direct.tanks[0].hp, ARTILLERY_START_HEALTH - 24);
 });

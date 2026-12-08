@@ -1,3 +1,4 @@
+import { shotDisplayFrame, moonVisualFrame } from '../../../utils/artillery-animation';
 import { OVERVIEW_ZOOM, CAMERA_STEP, clampCamera, zoomCamera, sceneryTerrain } from './ArtilleryCamera';
 import React, { useEffect, useRef, useState } from 'react';
 import { obstacleOutline, obstacleContains } from '../../../engines/artillery-obstacles';
@@ -445,7 +446,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         ctx.font = `600 ${nameSize}px ${retro ? 'monospace' : 'system-ui, sans-serif'}`; ctx.textAlign = 'center';
         const words = tank.name.trim().split(/\s+/);
         const initials = (words.length > 1 ? words.slice(0, 2).map(word => word[0]).join('') : tank.name.slice(0, 2)).toUpperCase();
-        const label = `${index + 1} ${compactLabels ? initials : shortName}`;
+        const label = compactLabels ? initials : shortName;
         const labelWidth = ctx.measureText(label).width;
         ctx.fillStyle = '#071225bb'; ctx.fillRect(-labelWidth / 2 - 4, 13, labelWidth + 8, nameSize + 4);
         ctx.fillStyle = '#ecf8ff'; ctx.fillText(label, 0, 13 + nameSize);
@@ -474,7 +475,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.font = `bold ${fontSize}px sans-serif`;
           const badgeWidth = ctx.measureText(label).width + 12 / cssScale, badgeHeight = 28 / cssScale;
           const x = clamp(tank.x, badgeWidth / 2 + 2 / cssScale, W - badgeWidth / 2 - 2 / cssScale);
-          const y = Math.max(badgeHeight / 2 + 2 / cssScale, tank.y - 62 / cssScale);
+          const y = Math.min(H - badgeHeight / 2 - 2 / cssScale, tank.y + 32 + badgeHeight / 2);
           ctx.fillStyle = '#75e6ff'; ctx.fillRect(x - badgeWidth / 2, y - badgeHeight / 2, badgeWidth, badgeHeight);
           ctx.strokeStyle = '#082338'; ctx.lineWidth = 2 / cssScale; ctx.strokeRect(x - badgeWidth / 2, y - badgeHeight / 2, badgeWidth, badgeHeight);
           ctx.fillStyle = '#082338'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(label, x, y); ctx.restore();
@@ -538,7 +539,18 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         ctx.save(); ctx.fillStyle = '#152333'; ctx.fillRect(x - 13 / cssScale, y - 12 / cssScale, 26 / cssScale, 24 / cssScale);
         ctx.font = `bold ${18 / cssScale}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#ffedb5'; ctx.fillText(String(Math.ceil(countdown)), x, y); ctx.restore();
       }
-      if (shot && shot.path.length) {
+      const moon=moonVisualFrame(shot,progress);
+      if(moon){
+        ctx.save();ctx.font=`900 ${Math.min(24,canvas.getBoundingClientRect().width/18)/cssScale}px ${retro?'monospace':'system-ui'}`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=4/cssScale;ctx.strokeStyle='#101827';ctx.strokeText('SHOOTING THE MOON',500,70);ctx.fillStyle='#fff1ac';ctx.fillText('SHOOTING THE MOON',500,70);
+        if(moon.falling){
+          ctx.translate(moon.x,moon.y);ctx.shadowColor='#dde5ff';ctx.shadowBlur=retro?0:14;ctx.fillStyle='#d7d8e5';ctx.strokeStyle='#7d819b';ctx.lineWidth=2;
+          ctx.beginPath();if(retro)ctx.rect(-29,-29,58,58);else ctx.arc(0,0,32,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+          for(const [x,y,r] of [[-10,-12,8],[12,4,10],[-9,15,5],[10,-18,4]]){ctx.beginPath();if(retro)ctx.rect(x-r,y-r,r*2,r*2);else ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle='#979bb4';ctx.fill();ctx.strokeStyle='#b7bbcf';ctx.stroke();}
+        }ctx.restore();
+      }
+      const displayFrame = shotDisplayFrame(shot, progress);
+      if (displayFrame.shot && displayFrame.shot.path.length) {
+        const {shot, progress} = displayFrame;
         const weapon = shot.weapon ?? 'shell';
         const effects = {
           shell: { core: '#fff6d9', glow: '#ffc46b', edge: '#ff7470' },

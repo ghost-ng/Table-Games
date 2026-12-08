@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { artilleryTankContact, createArtilleryGame, traceShot, fireArtilleryShot, type ArtilleryAim } from './artillery';
-const flat = () => createArtilleryGame({players:2,humanCount:2,scene:{seed:1,hillHeight:0,roughness:0,wind:0,obstacles:0}});
+const flat = () => { const state=createArtilleryGame({players:2,humanCount:2,scene:{seed:1,hillHeight:0,roughness:0,wind:0,obstacles:0}}); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 
 test('fast sweeps hit visible barrels and turret domes even when both endpoints miss', () => {
   const tank = flat().tanks[1];

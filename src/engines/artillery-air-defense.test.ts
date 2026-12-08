@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARTILLERY_AIR_DEFENSE_INTERCEPT_MS, activateArtilleryAirDefense, createArtilleryGame, fireArtilleryShot, getArtilleryAirDefense, nextArtilleryRound, resolveArtilleryDroneInterception, skipArtilleryTurn, terrainHeight, type ArtilleryAim } from './artillery';
-const flat=(practice=false)=>createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,obstacles:0,hillHeight:0,roughness:0,wind:0}});
+const flat=(practice=false)=> { const state=createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,obstacles:0,hillHeight:0,roughness:0,wind:0}}); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 const miss:ArtilleryAim={angle:45,power:100,weapon:'shell'};
 
 test('arming defense allows a shot and expires after four completed turns including activation turn',()=>{

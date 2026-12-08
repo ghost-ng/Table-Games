@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createArtilleryGame, hasArtilleryWeapon, fireArtilleryShot, traceShot, skipArtilleryTurn, expireArtilleryEMPWindow, advanceArtilleryWind, nextArtilleryRound, type ArtilleryState, type ArtilleryAim } from './artillery';
 import { obstacleContains } from './artillery-obstacles';
-const flat = (seed = 1): ArtilleryState => createArtilleryGame({ players: 2, humanCount: 2, scene: { seed, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+const flat = (seed = 1): ArtilleryState => { const state=createArtilleryGame({ players: 2, humanCount: 2, scene: { seed, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } }); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 
 test('Quake damages tanks and cover across a 150-unit ground area beyond its smaller crater', () => {
   const state = flat(), aim = { angle: 80, power: 10, weapon: 'quake' as const };
@@ -24,7 +24,7 @@ for (const kind of ['building', 'tree', 'mountain', 'boulder', 'rock', 'house'] 
   const state = flat(); state.obstacles = [{ id: 7, kind, x: 200, y: 195, width: 40, height: 170, hp: 10, maxHp: 60 }];
   const after = fireArtilleryShot(state, { angle: 5, power: 50, weapon: 'burst' }).state;
   const rubble = after.obstacles[0];
-  assert.equal(rubble.id, 7); assert.equal(rubble.kind, 'rubble'); assert.equal(rubble.width, 40); assert.equal(rubble.height, 24);
+  assert.equal(rubble.id, 7); assert.equal(rubble.kind, 'rubble'); assert.equal(rubble.width, 40); assert.equal(rubble.height, 60);
   assert.equal(rubble.hp, 30); assert.equal(rubble.maxHp, 30); assert.equal(state.obstacles[0].kind, kind);
   assert.equal(obstacleContains(rubble, rubble.x, rubble.y + rubble.height * 0.6), true);
   after.current = 0;
@@ -59,10 +59,10 @@ test('wind holds for deterministic two-to-four completed normal turns and timeou
 test('EMP completes a normal weather turn and the victim timeout completes another', () => {
   const state = flat(); state.scene.wind = 30; state.wind = 0; state.windTurns = state.windHoldTurns - 1; state.tanks[1].x = 140;
   const stunned = fireArtilleryShot(state, { angle: 90, power: 10, weapon: 'emp' }).state;
-  assert.equal(stunned.windTick, 1); assert.equal(stunned.windTurns, 0); assert.equal(stunned.tanks[1].empTurns, 3);
+  assert.equal(stunned.windTick, 1); assert.equal(stunned.windTurns, 0); assert.equal(stunned.tanks[1].empTurns, 2);
   assert.equal(advanceArtilleryWind(stunned), stunned);
   assert.equal(expireArtilleryEMPWindow(stunned, 999999), stunned);
-  const expired = skipArtilleryTurn(stunned); assert.equal(expired.windTurns, 1); assert.equal(expired.tanks[1].empTurns, 2);
+  const expired = skipArtilleryTurn(stunned); assert.equal(expired.windTurns, 1); assert.equal(expired.tanks[1].empTurns, 1);
   expired.phase = 'over'; const round = nextArtilleryRound(expired); assert.equal(round.windTurns, 0); assert.equal(round.windTick, 0);
 });
 
@@ -86,12 +86,12 @@ test('shared airstrike stays locked early and unlocks at a reproducible late-tur
   const doomed = flat(); doomed.tanks[1].hp = 0; const ended = skipArtilleryTurn(doomed); assert.equal(ended.phase, 'over'); assert.equal(ended.airstrike.unlocked, false);
 });
 
-test('airstrike has three fixed vertical incoming missiles in separate thirds and respects cover', () => {
+test('airstrike has two bursts of three fixed vertical incoming missiles in separate thirds and respects cover', () => {
   const state = flat(); state.airstrike.unlocked = true;
   const aim = { angle: 45, power: 50, weapon: 'airstrike' as const }, preview = traceShot(state, aim);
-  assert.equal(preview.paths!.length, 3); assert.equal(preview.explosions.length, 3);
+  assert.equal(preview.paths!.length, 6); assert.equal(preview.explosions.length, 6);
   preview.paths!.forEach((path, i) => {
-    assert.equal(path[0].y, -30); assert.ok(path[0].x > i * 1000 / 3 && path[0].x < (i + 1) * 1000 / 3);
+    assert.equal(path[0].y, -30); assert.ok(path[0].x > (i % 3) * 1000 / 3 && path[0].x < (i % 3 + 1) * 1000 / 3);
     assert.ok(path.every((point, j) => point.x === path[0].x && (j === 0 || point.y >= path[j - 1].y)));
   });
   assert.deepEqual(preview, traceShot(state, { angle: 175, power: 10, weapon: 'airstrike' }));

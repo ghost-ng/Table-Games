@@ -66,3 +66,10 @@ test('running events play immediately and respect volume', async () => {
   feedback.play('fire'); assert.equal(h.audio.starts,1); assert.equal(h.audio.master.gain.value,.15);
   h.render(true,0); feedback.play('fire'); assert.equal(h.audio.master.gain.value,0);
 });
+
+
+test('Hellfire countdown and launch cues play distinctly and honor mute',async()=>{
+ const h=harness(),feedback=h.render();feedback.unlock();h.audio.finish();await flush();
+ for(let i=0;i<3;i++)feedback.play('countdown');feedback.play('launch');assert.equal(h.audio.starts,4);
+ h.render(false);feedback.play('countdown');feedback.play('launch');assert.equal(h.audio.starts,4);
+});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ARTILLERY_WEAPON_ORDER, createArtilleryGame, fireArtilleryShot, getArtilleryDronePosition, hasArtilleryWeapon, nextArtilleryRound, traceShot } from './artillery';
 import { chooseArtilleryShot } from '../ai/artillery-ai';
-const flat = (practice = false) => createArtilleryGame({ players: 2, humanCount: 2, rules: { practice }, scene: { seed: 1200, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+const flat = (practice = false) => { const state=createArtilleryGame({ players: 2, humanCount: 2, rules: { practice }, scene: { seed: 1200, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } }); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 test('practice repeatedly fires every payload with empty reserves and preserves stored ammo', () => {
   for (const weapon of ARTILLERY_WEAPON_ORDER) {
     let state = flat(true);

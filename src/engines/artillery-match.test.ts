@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createArtilleryGame, ARTILLERY_START_HEALTH, fireArtilleryShot, traceShot, nextArtilleryRound, skipArtilleryTurn, moveArtilleryTank, expireArtilleryEMPWindow, normalizeArtilleryRules, ARTILLERY_MAX_MOVEMENT, type ArtilleryState } from './artillery';
-const flat = (seed = 1): ArtilleryState => createArtilleryGame({ players: 2, humanCount: 1, scene: { seed, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
+const flat = (seed = 1): ArtilleryState => { const state=createArtilleryGame({ players: 2, humanCount: 1, scene: { seed, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } }); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 const shot = { angle: 30, power: 30, weapon: 'ricochet' as const };
 
 test('best-of matches end on the required wins, preserve rules between rounds and reject another round', () => {
@@ -76,10 +76,10 @@ test('EMP passes the movement allowance to its victim and movement does not cons
   const state = flat(); state.tanks[1].x = 140;
   const moved = moveArtilleryTank(state, -1, 10);
   const stunned = fireArtilleryShot(moved, { angle: 90, power: 10, weapon: 'emp' }).state;
-  assert.equal(stunned.movementUsed, 0); assert.equal(stunned.current, 1); assert.equal(stunned.tanks[1].empTurns, 3);
-  const again = moveArtilleryTank(stunned, 1, 30); assert.equal(again.movementUsed, 30); assert.equal(again.tanks[1].empTurns, 3);
+  assert.equal(stunned.movementUsed, 0); assert.equal(stunned.current, 1); assert.equal(stunned.tanks[1].empTurns, 2);
+  const again = moveArtilleryTank(stunned, 1, 30); assert.equal(again.movementUsed, 30); assert.equal(again.tanks[1].empTurns, 2);
   assert.equal(expireArtilleryEMPWindow(again, 999999), again);
-  const expired = skipArtilleryTurn(again); assert.equal(expired.movementUsed, 0); assert.equal(expired.tanks[1].empTurns, 2);
+  const expired = skipArtilleryTurn(again); assert.equal(expired.movementUsed, 0); assert.equal(expired.tanks[1].empTurns, 1);
 });
 
 test('ricochets physically bounce once or twice with decreasing range and only the final impact excavates', () => {

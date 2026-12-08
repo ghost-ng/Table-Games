@@ -66,10 +66,16 @@ export function boardEvasionFrame(state: ArtilleryBoardProps['state'], shot: Boa
   return { state: { ...state, tanks }, description: dodging.length ? `Dodge: ${dodging.join(', ')}.` : '' };
 }
 
-// Two brief pulses, then fade out. Reduced motion uses a steady fade.
-export function shieldFailureOpacity(progress: number, reducedMotion?: boolean) {
+export const SHIELD_POWER_OFF_MS = 1400;
+// Hold the dome through two flickers, then collapse its height toward the tank.
+export function shieldFailureFrame(progress: number, reducedMotion?: boolean) {
   const t = Math.max(0, Math.min(1, progress));
-  return (1 - t) * (reducedMotion ? .65 : t < .18 || t > .34 && t < .56 ? .85 : .12);
+  if (reducedMotion) return { opacity: .8 * (1 - t), height: 1 };
+  const collapse = Math.max(0, (t - .6) / .4);
+  return {
+    opacity: t < .6 ? (t < .16 || t >= .3 && t < .46 ? .95 : .16) : .9 * (1 - collapse),
+    height: 1 - collapse * collapse,
+  };
 }
 
 // Deterministic branching currents shared by canvas and native renderers.

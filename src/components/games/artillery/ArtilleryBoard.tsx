@@ -5,7 +5,7 @@ import type { GestureResponderEvent } from 'react-native';
 import { obstacleOutline, obstacleContains } from '../../../engines/artillery-obstacles';
 import { terrainHeight, ARTILLERY_START_HEALTH } from '../../../engines/artillery';
 
-import { boardEvasionFrame, shieldFailureOpacity, empCurrents } from './ArtilleryBoard.types';
+import { boardEvasionFrame, shieldFailureFrame, empCurrents } from './ArtilleryBoard.types';
 import type { ArtilleryBoardProps, BoardObstacle } from './ArtilleryBoard.types';
 export type { ArtilleryBoardProps } from './ArtilleryBoard.types';
 const COLORS = ['#6cf6d0', '#ffbc62', '#e695ff', '#68b7ff'];
@@ -221,6 +221,14 @@ export default function ArtilleryBoard({ state: originalState, angle, power, sho
       return dots;
     })() : null}
     {state.tanks.map((tank, i) => {
+      const failing = !!shieldFailure?.ids.includes(tank.id) && tank.shield === 0;
+      if (tank.shield <= 0 && !failing) return null;
+      const color = COLORS[state.teamMode ? (tank.team ?? i % 2) % 2 : i % COLORS.length];
+      const frame = failing ? shieldFailureFrame(shieldFailure!.progress, reducedMotion) : { opacity: .25 + .75 * tank.shield / 50, height: 1 };
+      const height = 40 * frame.height;
+      return <View key={`shield-${tank.id}`} pointerEvents="none" style={{ position: 'absolute', left: tank.x * scale - 32, top: tank.y * scale + 1 - height, width: 60, height, borderTopLeftRadius: 32, borderTopRightRadius: 32, borderWidth: failing ? 2 : 1 + tank.shield / 50, borderBottomWidth: 0, borderColor: color, backgroundColor: color + '18', opacity: frame.opacity }}/>;
+    })}
+    {state.tanks.map((tank, i) => {
             const color = tank.hp > 0 ? COLORS[state.teamMode ? (tank.team ?? i % 2) % 2 : i % COLORS.length] : '#596273';
             const rotation = i === state.current ? angle : tank.x < 500 ? 45 : 135;
             const words = tank.name.trim().split(/\s+/);
@@ -230,7 +238,7 @@ export default function ArtilleryBoard({ state: originalState, angle, power, sho
               <View style={{ position: 'absolute', left: 5, top: 1, width: 14, height: 13, borderRadius: retro ? 0 : 6, backgroundColor: '#d0d6d8' }}><View style={{ left: 3, top: 5, width: 3, height: 4, backgroundColor: '#25303c', position: 'absolute' }}/><View style={{ right: 3, top: 5, width: 3, height: 4, backgroundColor: '#25303c', position: 'absolute' }}/><View style={{ left: 4, top: 11, width: 6, height: 4, backgroundColor: '#d0d6d8', position: 'absolute' }}/></View>
             </View>;
             return <View key={tank.id} style={{ position: 'absolute', left: tank.x * scale - 20, top: tank.y * scale - 17, width: 40, alignItems: 'center' }}>
-        {tank.shield > 0 || shieldFailure?.ids.includes(tank.id) ? <View pointerEvents="none" style={{ position: 'absolute', left: -12, top: -22, width: 60, height: 40, borderTopLeftRadius: 32, borderTopRightRadius: 32, borderWidth: 1 + tank.shield / 50, borderBottomWidth: 0, borderColor: color, opacity: shieldFailure?.ids.includes(tank.id) ? shieldFailureOpacity(shieldFailure.progress, reducedMotion) : .25 + .75 * tank.shield / 50 }}/>:null}{i === state.current && tank.hp > 0 ? <Text style={{ color, fontSize: 11, position: 'absolute', top: -33 }}>▼</Text> : null}
+        {i === state.current && tank.hp > 0 ? <Text style={{ color, fontSize: 11, position: 'absolute', top: -33 }}>▼</Text> : null}
         <View style={{ width: 35, height: 4, backgroundColor: '#101c30', position: 'absolute', top: -14 }}><View style={{ width: `${Math.max(0, Math.min(100, tank.hp / ARTILLERY_START_HEALTH * 100))}%`, height: 4, backgroundColor: tank.hp > ARTILLERY_START_HEALTH * 0.3 ? color : '#ff737e' }}/></View>
         <View style={{ width: 21, height: 4, position: 'absolute', top: 2, left: 17, backgroundColor: color, transformOrigin: 'left center', transform: [{ rotate: `${-rotation}deg` }] }}/>
         <View style={{ width: 26, height: 11, borderTopLeftRadius: retro ? 0 : 9, borderTopRightRadius: retro ? 0 : 9, backgroundColor: color, borderColor: '#eaffff', borderWidth: neon ? 1 : 0, alignItems: 'center' }}><Text style={{ fontSize: 8, color: '#102131', fontWeight: '800' }}>{i + 1}</Text></View>

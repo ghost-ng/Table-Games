@@ -16,6 +16,7 @@ import Windsock from '../../src/components/games/artillery/Windsock';
 import { useArtilleryFeedback } from '../../src/components/games/artillery/useArtilleryFeedback';
 import { initialTankAim, setTankAim, nudgeTankAim, type TankAimMemory } from '../../src/components/games/artillery/aimMemory';
 import ArtilleryBoard from '../../src/components/games/artillery/ArtilleryBoard';
+import { SHIELD_POWER_OFF_MS } from '../../src/components/games/artillery/ArtilleryBoard.types';
 import { ARTILLERY_DRONE_PASS_SECONDS, ARTILLERY_AIR_DEFENSE_INTERCEPT_MS, activateArtilleryAirDefense, activateArtilleryCrabWalk, getArtilleryAirDefense, resolveArtilleryDroneInterception, terrainHeight, createArtilleryGame, getArtilleryDronePosition, hasArtilleryWeapon, moveArtilleryTank, skipArtilleryTurn, generateArtilleryBotNames, fireArtilleryShot, activateShield, nextArtilleryRound, DEFAULT_ARTILLERY_SCENE, ARTILLERY_MIN_OBSTACLES, ARTILLERY_MAX_OBSTACLES, expireArtilleryEMPWindow, ARTILLERY_EMP_WINDOW_MS, ARTILLERY_START_HEALTH, ARTILLERY_WEAPON_ORDER, ARTILLERY_WEAPONS } from '../../src/engines/artillery';
 import { chooseArtilleryShot, chooseArtilleryMove, chooseArtilleryDefenses, artilleryDroneReleaseTime } from '../../src/ai/artillery-ai';
 type Game = ReturnType<typeof createArtilleryGame>;
@@ -176,7 +177,7 @@ export default function CraterClashScreen() {
         const previous = previousShields.current;
         if (game && previous?.round === game.round) {
             const down = previous.tanks.filter(tank => tank.shield > 0 && game.tanks.find(next => next.id === tank.id)?.shield === 0).map(tank => tank.id);
-            if (down.length) setShieldBreakNotice(down);
+            if (down.length) { setShieldFade(0); setShieldBreakNotice(down); }
         }
         previousShields.current = game ? { round: game.round, tanks: game.tanks.map(({ id, name, shield }) => ({ id, name, shield })) } : null;
     }, [game]);
@@ -185,7 +186,7 @@ export default function CraterClashScreen() {
         if (!shieldBreakNotice.length) return;
         const started = Date.now(); setShieldFade(0);
         const timer = setInterval(() => {
-            const elapsed = (Date.now() - started) / 900;
+            const elapsed = (Date.now() - started) / SHIELD_POWER_OFF_MS;
             setShieldFade(Math.min(1, elapsed));
             if (elapsed >= 1) { clearInterval(timer); setShieldBreakNotice([]); }
         }, 45);
@@ -221,10 +222,11 @@ export default function CraterClashScreen() {
     const latest = useRef<Game | null>(null);
     latest.current = game;
     const compact = isLandscape;
+    const landscapeControls = isLandscape;
 
 
     const [arenaSize, setArenaSize] = useState({ width: 500, height: 280 });
-    const railWidth = 196;
+    const railWidth = landscapeControls ? 92 : 196;
     const landscapeBoardWidth = Math.max(1, Math.min(arenaSize.width, arenaSize.height * 1000 / 560));
     const current = game?.tanks[game.current];
     const activePlayerColor = current ? (game?.teamMode ? TEAM_COLORS[current.team] : COLORS[current.id % COLORS.length]) : theme.colors.primary;
@@ -758,7 +760,7 @@ export default function CraterClashScreen() {
         } catch(error) { setDefenseRequest(null);setMessage(error instanceof Error?error.message:'Defense unavailable.'); }
     };
     const defensesDisabled=!active||launchPending||interceptionRunning||interceptionBlocking;
-    const defenseButton = <Pressable accessibilityRole="button" accessibilityLabel="Defenses" accessibilityHint="Choose Shield, Air defense, or Crab walk" accessibilityState={{disabled:defensesDisabled,expanded:!!defenseRequest}} disabled={defensesDisabled} onPress={openDefenses} style={{width:44,height:44,flexShrink:0,alignItems:'center',justifyContent:'center',borderWidth:1,borderRadius:10,borderColor:activePlayerColor,backgroundColor:activePlayerColor,opacity:defensesDisabled?.45:1}}><View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:22,height:26,borderWidth:3,borderColor:activePlayerInk,borderTopLeftRadius:3,borderTopRightRadius:3,borderBottomLeftRadius:12,borderBottomRightRadius:12}}/></Pressable>;
+    const defenseButton = <Pressable accessibilityRole="button" accessibilityLabel="Defenses" accessibilityHint="Choose Shield, Air defense, or Crab walk" accessibilityState={{disabled:defensesDisabled,expanded:!!defenseRequest}} disabled={defensesDisabled} onPress={openDefenses} style={{width:landscapeControls?92:44,height:44,flexDirection:'row',gap:8,flexShrink:0,alignItems:'center',justifyContent:'center',borderWidth:1,borderRadius:10,borderColor:activePlayerColor,backgroundColor:activePlayerColor,opacity:defensesDisabled?.45:1}}><View accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{width:22,height:26,borderWidth:3,borderColor:activePlayerInk,borderTopLeftRadius:3,borderTopRightRadius:3,borderBottomLeftRadius:12,borderBottomRightRadius:12}}/>{landscapeControls ? <Copy style={{fontSize:12,fontWeight:'700',color:activePlayerInk}}>Defenses</Copy> : null}</Pressable>;
     const movementControls = game && game.phase === 'aim' ? <View style={{ flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 4 }}>
         {([-1, 1] as const).map(direction => <Pressable key={direction} accessibilityRole="button" accessibilityLabel={`Move ${direction < 0 ? 'left' : 'right'} 20 units`} disabled={!active || launchPending || !current?.fuel || game.movementUsed >= 40} onPress={() => move(direction)} style={{ width: 44, height: 44, borderWidth: 1, borderRadius: 10, borderColor: theme.colors.border, justifyContent: 'center', alignItems: 'center', opacity: !active || launchPending || !current?.fuel || game.movementUsed >= 40 ? .45 : 1 }}><Copy style={{ fontSize: 24 }}>{direction < 0 ? '←' : '→'}</Copy></Pressable>)}
 
@@ -796,10 +798,19 @@ export default function CraterClashScreen() {
             </View>
 
             </>}</View> : undefined;
-    const battleHud = game ? <View style={{ flexShrink: 0 }}><View style={{ flexDirection: 'row', alignItems: 'center', height: 28, gap: 6 }}>
+    const battleIndicators = game ? <Copy testID="battle-indicators" accessibilityLabel={`Round ${game.round}${game.rules.practice ? ', Practice mode' : ''}, wind ${game.wind === 0 ? 'calm' : `${game.wind < 0 ? 'left' : 'right'} ${Math.abs(game.wind)}`}`} style={{ fontSize: landscapeControls ? 10 : 12, lineHeight: landscapeControls ? 14 : 18 }}>{game.rules.practice ? landscapeControls ? 'P · ' : 'Practice · ' : ''}R{game.round} · {game.wind < 0 ? '←' : '→'} {Math.abs(game.wind).toFixed(0)}</Copy> : null;
+    const landscapeNotice = current?.empTurns ? `EMP · ${current.empTurns} turns` : weapon === 'hellfire' ? launchCountdown !== undefined ? `Launch in ${launchCountdown}` : hellfireArmed ? 'Tap target to fire' : 'FIRE to launch' : weapon === 'airstrike' ? 'Random strike' : '';
+    const battleHud = game ? landscapeControls ? <View style={{ gap: 0 }}>
+        <Copy numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, fontWeight: '700' }}>{game.phase === 'over' ? 'Round complete' : `${current?.name} · ${animating ? 'in flight' : game.rules.turnSeconds ? `${turnRemaining}s` : `HP ${current?.hp}`}`}</Copy>
+        {battleIndicators}
+        <View style={{ height: 28 }}>
+            <Copy numberOfLines={1} style={{ fontSize: 11, lineHeight: 14, fontWeight: '700', color: theme.colors.primary }}>{ARTILLERY_WEAPONS[weapon].name}</Copy>
+            {landscapeNotice ? <Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ fontSize: 10, lineHeight: 14, fontWeight: '700', color: current?.empTurns ? '#092238' : theme.colors.text, backgroundColor: current?.empTurns ? '#69E6FF' : 'transparent' }}>{landscapeNotice}</Copy> : <View style={{ flexDirection: 'row', gap: 4 }}><Copy style={{ width: 44, fontSize: 11, lineHeight: 14 }}>{Math.round(angle)}°</Copy><Copy style={{ width: 44, fontSize: 11, lineHeight: 14 }}>{Math.round(power)}%</Copy></View>}
+        </View>
+    </View> : <View style={{ flexShrink: 0 }}><View style={{ flexDirection: 'row', alignItems: 'center', height: landscapeControls ? 18 : 28, gap: 4 }}>
         <Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ flex: 1, fontSize: 13, lineHeight: 18, fontWeight: '700' }}>{game.phase === 'over' ? (game.matchOver ? `${matchWinnerName} wins` : 'Round complete') : `${current?.name} · ${interceptionBlocking?'drone intercepted':animating ? 'in flight' : game.empWindow ? 'extra shot' : game.rules.turnSeconds ? `${turnRemaining}s` : `HP ${current?.hp}`}`}</Copy>
-        <Copy style={{ fontSize: 12, lineHeight: 18 }}>{game.rules.practice ? 'Practice · ' : ''}R{game.round} · {game.wind < 0 ? '←' : '→'} {Math.abs(game.wind).toFixed(0)}</Copy>
-    </View><Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ height: 24, fontSize: 12, lineHeight: 22, paddingHorizontal: 5, borderRadius: 5, backgroundColor: current?.empTurns ? '#69E6FF' : 'transparent', fontWeight: '900', color: current?.empTurns ? '#092238' : theme.colors.primary }}>{current?.empTurns ? `EMP · ${current.empTurns} TURN${current.empTurns === 1 ? '' : 'S'} — air weapons locked` : game.empWindow && !animating ? `EMP ${empRemaining.toFixed(1)}s${launchCountdown !== undefined ? ` · Hellfire in ${launchCountdown}` : hellfireArmed ? ' · Drone armed' : ''}` : weapon === 'hellfire' ? launchCountdown !== undefined ? `Hellfire in ${launchCountdown}` : hellfireArmed ? 'Tap target to release missile' : flyoverEnded ? 'Flyover ended · FIRE for another pass' : 'Press FIRE to start the flyover' : game.airstrike.unlocked && !game.airstrike.used ? 'Airstrike ready' : ' '}</Copy></View> : null;
+        {landscapeControls ? null : battleIndicators}
+    </View>{landscapeControls ? battleIndicators : null}<Copy numberOfLines={1} accessibilityLiveRegion="polite" style={{ height: landscapeControls ? 18 : 24, fontSize: landscapeControls ? 11 : 12, lineHeight: landscapeControls ? 16 : 22, paddingHorizontal: 5, borderRadius: 5, backgroundColor: current?.empTurns ? '#69E6FF' : 'transparent', fontWeight: '900', color: current?.empTurns ? '#092238' : theme.colors.primary }}>{current?.empTurns ? `EMP · ${current.empTurns} TURN${current.empTurns === 1 ? '' : 'S'} — air weapons locked` : game.empWindow && !animating ? `EMP ${empRemaining.toFixed(1)}s${launchCountdown !== undefined ? ` · Hellfire in ${launchCountdown}` : hellfireArmed ? ' · Drone armed' : ''}` : weapon === 'hellfire' ? launchCountdown !== undefined ? `Hellfire in ${launchCountdown}` : hellfireArmed ? 'Tap target to release missile' : flyoverEnded ? 'Flyover ended · FIRE for another pass' : 'Press FIRE to start the flyover' : game.airstrike.unlocked && !game.airstrike.used ? 'Airstrike ready' : landscapeControls ? `${ARTILLERY_WEAPONS[weapon].name} · ${Math.round(angle)}° · ${Math.round(power)}%` : ' '}</Copy></View> : null;
     const targetRevision = game?.revision;
     const markHellfire = (target: { x: number; y: number }) => {
         if (pendingLaunch.current?.phase !== 'armed') return;
@@ -829,10 +840,17 @@ export default function CraterClashScreen() {
     const aimOverlay = game && game.phase === 'aim' && aimExpanded && weapon !== 'hellfire' && weapon !== 'airstrike' ? <View testID="aim-overlay" style={{ position: 'absolute', bottom: 8, right: 8, left: compact ? undefined : 8, width: compact ? 208 : undefined, maxWidth: compact ? undefined : 420, alignSelf: 'center', padding: 8, borderRadius: 12, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: theme.colors.surfaceRaised, zIndex: 10, flexDirection: compact ? 'row' : 'column', gap: 4 }}>
         {compact ? <><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Angle" value={angle} min={5} max={175} unit="°" onChange={setHumanAngle} disabled={!aimEnabled} onInteractionChange={setControlDragging}/><VerticalRange trackHeight={height < 400 ? 88 : 112} label="Power" value={power} min={10} max={100} unit="%" onChange={setHumanPower} disabled={!aimEnabled} onInteractionChange={setControlDragging}/></> : <><Dial dense onInteractionChange={setControlDragging} label="Angle" value={angle} min={5} max={175} onChange={setHumanAngle} disabled={!aimEnabled}/><Dial dense onInteractionChange={setControlDragging} label="Power" value={power} min={10} max={100} onChange={setHumanPower} disabled={!aimEnabled}/></>}
     </View> : null;
-    const battleControls = game && game.phase !== 'over' ? <View style={{ gap: 4, flexShrink: 0 }}>
+    const aimButton = <Pressable accessibilityRole="button" accessibilityLabel={aimExpanded ? 'Hide aim controls' : 'Show aim controls'} accessibilityState={{ expanded: aimExpanded, disabled: weapon === 'hellfire' || weapon === 'airstrike' }} disabled={weapon === 'hellfire' || weapon === 'airstrike'} onPress={() => setAimExpanded(value => !value)} style={{ width: 44, height: 44, borderRadius: 8, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: aimExpanded ? activePlayerColor : activePlayerColor+'22', alignItems: 'center', justifyContent: 'center', opacity: 1 }}><Copy style={{ fontSize: 13, fontWeight: '700', color: aimExpanded ? activePlayerInk : theme.colors.text }}>Aim</Copy></Pressable>;
+    const battleControls = game && game.phase !== 'over' ? landscapeControls ? <View style={{ gap: 2, flexShrink: 0 }}>
+        <View style={{ flexDirection: 'row', gap: 4 }}><Copy style={{ width: 44, fontSize: 10, lineHeight: 14 }}>Fuel {Math.round(current?.fuel ?? 0)}</Copy><Copy style={{ width: 44, fontSize: 10, lineHeight: 14 }}>Move {Math.max(0, 40 - game.movementUsed)}</Copy></View>
+        <View style={{ flexDirection: 'row', gap: 4 }}>{payloadButton}{aimButton}</View>
+        <View>{movementControls}</View>
+        <View>{defenseButton}</View>
+        <View style={{ width: 92 }}>{battleActions}</View>
+    </View> : <View style={{ gap: 4, flexShrink: 0 }}>
 
 
-        <View><Copy numberOfLines={1} style={{ height: 18, fontSize: 12, lineHeight: 18 }}>{ARTILLERY_WEAPONS[weapon].name} · {weapon !== 'hellfire' && weapon !== 'airstrike' ? `${Math.round(angle)}° · ${Math.round(power)}% · ` : ''}Fuel {Math.round(current?.fuel ?? 0)} · Move {Math.max(0, 40 - game.movementUsed)} left</Copy><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}><View style={{ flexDirection: 'row', gap: 4, flexShrink: 0 }}>{payloadButton}<Pressable accessibilityRole="button" accessibilityLabel={aimExpanded ? 'Hide aim controls' : 'Show aim controls'} accessibilityState={{ expanded: aimExpanded, disabled: weapon === 'hellfire' || weapon === 'airstrike' }} disabled={weapon === 'hellfire' || weapon === 'airstrike'} onPress={() => setAimExpanded(value => !value)} style={{ width: 44, height: 44, borderRadius: 8, borderWidth: 1, borderColor: activePlayerColor, backgroundColor: aimExpanded ? activePlayerColor : activePlayerColor+'22', alignItems: 'center', justifyContent: 'center', opacity: 1 }}><Copy style={{ fontSize: 13, fontWeight: '700', color: aimExpanded ? activePlayerInk : theme.colors.text }}>Aim</Copy></Pressable>{defenseButton}</View>{movementControls}<View style={{ flex: 1, minWidth: 56, maxWidth: compact ? undefined : 120 }}>{battleActions}</View></View></View>
+        <View><Copy numberOfLines={1} style={{ height: 18, fontSize: 12, lineHeight: 18 }}>{ARTILLERY_WEAPONS[weapon].name} · {weapon !== 'hellfire' && weapon !== 'airstrike' ? `${Math.round(angle)}° · ${Math.round(power)}% · ` : ''}Fuel {Math.round(current?.fuel ?? 0)} · Move {Math.max(0, 40 - game.movementUsed)} left</Copy><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'center' }}><View style={{ flexDirection: 'row', gap: 4, flexShrink: 0 }}>{payloadButton}{aimButton}{defenseButton}</View>{movementControls}<View style={{ flex: 1, minWidth: 56, maxWidth: compact ? undefined : 120 }}>{battleActions}</View></View></View>
     </View> : <View style={{ flexShrink: 0 }}>{battleActions}</View>;
     const payloadDialog = <Modal visible={payloadPickerOpen && !!game && !help && !settings} transparent animationType={reducedMotion ? 'none' : 'fade'} onRequestClose={() => setPayloadPickerOpen(false)}><View style={{ flex: 1, padding: 16, backgroundColor: '#081222BB', alignItems: 'center', justifyContent: 'center' }}><View accessibilityViewIsModal {...(Platform.OS === 'web' ? { role: 'dialog', 'aria-modal': true, 'aria-labelledby': 'payload-picker-title' } : {})} style={{ width: '100%', maxWidth: 560, maxHeight: Math.max(180, height - 32), padding: 12, gap: 10, borderRadius: 16, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surfaceRaised }}><View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Copy nativeID="payload-picker-title" accessibilityRole="header" style={{ flex: 1, fontSize: 20, fontWeight: '800' }}>Choose payload</Copy><Button title="Close" onPress={() => setPayloadPickerOpen(false)} variant="ghost" size="sm"/></View><ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 4 }}>{ARTILLERY_WEAPON_ORDER.map(w => {
         const selected = weapon === w, unavailable = !active || interceptionRunning || !game || !hasArtilleryWeapon(game, w), color = selected ? activePlayerInk : theme.colors.text;

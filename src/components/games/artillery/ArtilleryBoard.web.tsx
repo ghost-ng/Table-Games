@@ -2,7 +2,7 @@ import { OVERVIEW_ZOOM, CAMERA_STEP, clampCamera, zoomCamera, sceneryTerrain } f
 import React, { useEffect, useRef, useState } from 'react';
 import { obstacleOutline, obstacleContains } from '../../../engines/artillery-obstacles';
 import { ARTILLERY_START_HEALTH } from '../../../engines/artillery';
-import { boardEvasionFrame, shieldFailureOpacity, empCurrents } from './ArtilleryBoard.types';
+import { boardEvasionFrame, shieldFailureFrame, empCurrents } from './ArtilleryBoard.types';
 import type { ArtilleryBoardProps } from './ArtilleryBoard.types';
 export type { ArtilleryBoardProps } from './ArtilleryBoard.types';
 
@@ -401,6 +401,16 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         const selected = index === state.current && state.phase === 'aim';
         const turretAngle = (selected ? angle : tank.x < W / 2 ? 48 : 132) * Math.PI / 180;
         ctx.save(); ctx.translate(tank.x, tank.y + 6);
+        const failure = propsRef.current.shieldFailure;
+        const failing = !!failure?.ids.includes(tank.id) && tank.shield === 0;
+        if (tank.shield > 0 || failing) {
+          const strength = failing ? 1 : clamp(tank.shield / 50, 0, 1);
+          const frame = failing ? shieldFailureFrame(failure!.progress, propsRef.current.reducedMotion) : { opacity: .25 + .75 * strength, height: 1 };
+          ctx.save(); ctx.globalAlpha = frame.opacity; ctx.shadowColor = color; ctx.shadowBlur = 8 * strength;
+          ctx.fillStyle = color + '18'; ctx.strokeStyle = color; ctx.lineWidth = failing ? Math.max(2.4, 1.6 / cssScale) : .7 + 1.7 * strength;
+          ctx.beginPath(); ctx.ellipse(0, -8, 32, 32 * frame.height, 0, Math.PI, Math.PI * 2); ctx.stroke(); ctx.fill();
+          ctx.restore();
+        }
         if (!alive) {
           ctx.fillStyle = '#1e2332'; ctx.fillRect(-16, -6, 32, 7);
           ctx.strokeStyle = '#b8c1c8'; ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-10, -4); ctx.lineTo(10, -15); ctx.moveTo(10, -4); ctx.lineTo(-10, -15); ctx.stroke();
@@ -408,12 +418,6 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.restore(); return;
         }
         ctx.fillStyle = '#020a1860'; ctx.beginPath(); ctx.ellipse(0, 3, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
-        const failure = propsRef.current.shieldFailure;
-        const failing = failure?.ids.includes(tank.id);
-        if (tank.shield > 0 || failing) {
-          const strength = clamp(tank.shield / 50, 0, 1); ctx.save(); ctx.globalAlpha = failing ? shieldFailureOpacity(failure!.progress, propsRef.current.reducedMotion) : .25 + .75 * strength; ctx.shadowColor = color; ctx.shadowBlur = 8 * strength; ctx.fillStyle = color + '18'; ctx.strokeStyle = color; ctx.lineWidth = .7 + 1.7 * strength;
-          ctx.beginPath(); ctx.arc(0, -8, 32, Math.PI, Math.PI * 2); ctx.stroke(); ctx.fill(); ctx.restore();
-        }
         if (selected) {
           ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-4, -59); ctx.lineTo(4, -59); ctx.lineTo(0, -53); ctx.closePath(); ctx.fill();
           ctx.shadowColor = color; ctx.shadowBlur = realistic || neon ? 0 : 12;

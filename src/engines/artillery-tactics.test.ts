@@ -117,7 +117,7 @@ test('airstrike use is global across all tanks and resets locked only at the nex
 
 test('Quake reaches newly widened shock zone without enlarging the crater', () => {
   const aim = { angle: 80, power: 10, weapon: 'quake' as const };
-  for (const [distance, expectedHP] of [[125,129],[151,150]]) {
+  for (const [distance, expectedHP] of [[125,142],[151,150]]) {
     const state=flat(), impact=traceShot(state,aim).explosions[0];
     state.tanks[1].x=impact.x+distance;
     const result=fireArtilleryShot(state,aim);

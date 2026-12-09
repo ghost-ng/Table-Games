@@ -1,3 +1,4 @@
+import {artilleryAudioCues} from '../../src/utils/artillery-audio-cues';
 import {BattleScoreboard} from '../../src/components/games/artillery/BattleScoreboard';
 import {TankAppearancePicker} from '../../src/components/games/artillery/TankAppearancePicker';
 import type {TankAppearanceId} from '../../src/utils/artillery-tank-appearance';
@@ -163,9 +164,6 @@ export default function CraterClashScreen() {
     const [soundEnabled, setSoundEnabled] = useState(false);
     const [hapticsEnabled, setHapticsEnabled] = useState(false);
     const [volume, setVolume] = useState(.5);
-    const feedback = useArtilleryFeedback({ soundEnabled, hapticsEnabled, volume });
-    const feedbackRef = useRef(feedback);
-    feedbackRef.current = feedback;
     const [turnRemaining, setTurnRemaining] = useState(0);
     const turnClock = useRef<{
         key: string;
@@ -193,6 +191,10 @@ export default function CraterClashScreen() {
     const [help, setHelp] = useState(false);
     const [settings, setSettings] = useState(false);
     const [paused,setPaused]=useState(false);
+    const feedback = useArtilleryFeedback({ soundEnabled, hapticsEnabled, volume, paused });
+    const feedbackRef = useRef(feedback);
+    feedbackRef.current = feedback;
+
     const gameClock=useRef(createPausableClock()).current;
     const togglePause=()=>{if(gameClock.paused){gameClock.resume();setPaused(false);}else{gameClock.pause();setPaused(true);}};
     const [message, setMessage] = useState('Drag on the battlefield to aim, or use the controls.');
@@ -203,7 +205,7 @@ export default function CraterClashScreen() {
         const previous = previousShields.current;
         if (game && previous?.round === game.round) {
             const down = previous.tanks.filter(tank => tank.shield > 0 && game.tanks.find(next => next.id === tank.id)?.shield === 0).map(tank => tank.id);
-            if (down.length) { setShieldFade(0); setShieldBreakNotice(down); }
+            if (down.length) { feedbackRef.current.play('shielddown'); setShieldFade(0); setShieldBreakNotice(down); }
         }
         previousShields.current = game ? { round: game.round, tanks: game.tanks.map(({ id, name, shield }) => ({ id, name, shield })) } : null;
     }, [game]);
@@ -295,6 +297,7 @@ export default function CraterClashScreen() {
         const fromX=defender.x<500?-40:1040;
         interception.current={fromX,launch:reserved,actor:reserved.tanks[reserved.current].id,round:reserved.round,elapsed:0,startSeconds:elapsed,released:false};
         setInterceptionRunning(true);setInterceptionBlocking(false);
+        feedbackRef.current.play('interceptor');
         setAirDefenseIntercept({drone:position,missile:{x:fromX,y:480},phase:'incoming',progress:0});
     },[]);
     const startDronePass = useCallback((elapsed = 0) => {
@@ -346,6 +349,7 @@ export default function CraterClashScreen() {
                 return;
             }
             if(!flight.hit){
+                feedbackRef.current.play('intercept');
                 flight.hit=getArtilleryDronePosition(flight.launch,flight.startSeconds+ARTILLERY_AIR_DEFENSE_INTERCEPT_MS/1000);
                 dronePass.current=false;setDroneActive(false);cancelLaunch(true);setInterceptionBlocking(true);
             }
@@ -354,6 +358,7 @@ export default function CraterClashScreen() {
             const ground=terrainHeight(state.terrain,crashX)-7;
             setAirDefenseIntercept({drone:{x:flight.hit.x+(crashX-flight.hit.x)*progress,y:flight.hit.y+(ground-flight.hit.y)*progress*progress},phase:'falling',progress});
             if(progress<1)return;
+            feedbackRef.current.play('crash');
             const origin={x:crashX,y:ground};
             interception.current=null;setInterceptionRunning(false);setAirDefenseIntercept(undefined);setFlyoverEnded(true);
             if(locked.current){queuedWreckage.current={round:flight.round,origin};return;}
@@ -366,7 +371,15 @@ export default function CraterClashScreen() {
         },40);
         return()=>clearInterval(timer);
     },[!!game,interceptionRunning,paused,help,settings,cancelLaunch]);
+    const windAudible=!!game&&Math.abs(game.wind)>2;
+    const empAudible=!!game?.tanks.some(t=>t.hp>0&&t.empTurns>0);
+    useEffect(()=>{
+        if(paused||help||settings||!game||(!droneActive&&!empAudible&&!windAudible))return;
+        let pulse=0;const tick=()=>{if(windAudible)feedbackRef.current.play('wind');if(droneActive)feedbackRef.current.play('drone');if(empAudible&&pulse++%2===0)feedbackRef.current.play('electrical');};
+        tick();const timer=setInterval(tick,650);return()=>clearInterval(timer);
+    },[paused,help,settings,!!game,droneActive,empAudible,windAudible]);
     const drone = game && droneActive && !airDefenseIntercept ? getArtilleryDronePosition(droneLaunchState.current ?? game, droneElapsed) : undefined;
+    const lastAimSound=useRef(0);
     const rememberAim = useCallback((patch: Partial<Pick<TankAimMemory, 'angle' | 'power'>>) => {
         const state = latest.current;
         if (!state || locked.current || state.phase !== 'aim')
@@ -374,6 +387,7 @@ export default function CraterClashScreen() {
         const tank = state.tanks[state.current];
         if (!tank.human)
             return;
+        if(gameClock.now()-lastAimSound.current>120){feedbackRef.current.play('aim');lastAimSound.current=gameClock.now();}
         const next = setTankAim(aimCache.current.get(tank.id) ?? initialTankAim(tank.x), patch);
         aimCache.current.set(tank.id, next);
         setAngle(next.angle);
@@ -442,6 +456,9 @@ export default function CraterClashScreen() {
             const result = fireArtilleryShot(state, aim, state.revision, { now });
             if(aim.weapon==='hellfire'&&interception.current&&interception.current.actor===state.tanks[state.current].id&&interception.current.round===state.round){interception.current.released=true;setInterceptionBlocking(true);}
             const playback = createShotPlayback(result.shot);
+            const audioCues=artilleryAudioCues(result.shot);let cueIndex=0,lastFlightSound=-1000;
+            const soundedImpacts=new Set<number>();
+            const impactSound=(burst=0)=>{if(!result.shot.explosions.length||soundedImpacts.has(burst))return;soundedImpacts.add(burst);feedbackRef.current.play('impact',result.shot.moon?'heavy':aim.weapon);};
             if(!completedFlight)feedbackRef.current.play('fire', aim.weapon);
             setMessage(result.shot.message);
             if (state.tanks[state.current].human) {
@@ -460,7 +477,10 @@ export default function CraterClashScreen() {
                 const wreck=queuedWreckage.current;
                 if(wreck&&wreck.round===resolved.round)resolved=resolveArtilleryDroneInterception(resolved,wreck.origin,false,resolved.revision);
                 queuedWreckage.current=null;setInterceptionBlocking(!!interception.current);
-                if (aim.weapon !== 'airstrike' || reducedMotion) feedbackRef.current.play('impact', aim.weapon);
+                if(!soundedImpacts.size)impactSound();
+                const damagedCover=state.obstacles.filter(o=>{const next=result.state.obstacles.find(n=>n.id===o.id);return o.hp>0 && (!next || next.kind!==o.kind || next.hp<o.hp);});
+                if(damagedCover.some(o=>o.kind==='tree'||o.kind==='house'))feedbackRef.current.play('woodbreak');
+                if(damagedCover.some(o=>o.kind!=='tree'&&o.kind!=='house'))feedbackRef.current.play('debris');
                 for(const disruption of result.shot.aimDisruptions??[]){
                     const tank=resolved.tanks.find(t=>t.id===disruption.playerId);if(!tank||tank.hp<=0)continue;
                     const saved=aimCache.current.get(tank.id)??initialTankAim(tank.x);
@@ -489,7 +509,7 @@ export default function CraterClashScreen() {
                 return;
             }
             let start: number | undefined;
-            let soundedBurst = -1;
+
             const tick = (time: number) => {
                 if(gameClock.paused){frame.current=requestAnimationFrame(tick);return;}
                 time=gameClock.now();
@@ -497,9 +517,15 @@ export default function CraterClashScreen() {
                     start = time;
                 const p = completedFlight ? .8+.2*Math.min(1,(time-start)/940) : playback.progressAt(time - start);
                 setProgress(p);
-                if(aim.weapon==='airstrike'){
-                    const burstFrame=shotDisplayFrame(result.shot,p);
-                    if(burstFrame.progress>=.8 && burstFrame.burst>soundedBurst){feedbackRef.current.play('impact',aim.weapon);soundedBurst=burstFrame.burst;}
+                while(cueIndex<audioCues.length && p>=audioCues[cueIndex].at){feedbackRef.current.play(audioCues[cueIndex++].event,aim.weapon);}
+                const audioFrame=shotDisplayFrame(result.shot,p);
+                const impactAt=aim.weapon==='emp'?.55:aim.weapon==='bunker'?.73:aim.weapon==='grenade'?.78:.8;
+                if(audioFrame.progress>=impactAt)impactSound(audioFrame.burst);
+                if(!completedFlight && audioFrame.progress<impactAt && time-start-lastFlightSound>500){
+                    lastFlightSound=time-start;
+                    if(aim.weapon==='grenade')feedbackRef.current.play('fuse');
+                    else if(aim.weapon==='hellfire'||aim.weapon==='airstrike')feedbackRef.current.play('missile');
+                    else if(!(aim.weapon==='bunker'&&p>=.42))feedbackRef.current.play('flight');
                 }
                 if (p < 1)
                     frame.current = requestAnimationFrame(tick);
@@ -715,7 +741,7 @@ export default function CraterClashScreen() {
     const teamValid = !teamMode || (teams.slice(0, players).includes(0) && teams.slice(0, players).includes(1));
     const botNames = useMemo(() => generateArtilleryBotNames(botNameSeed, players - humans), [botNameSeed, players, humans]);
     const slotNames = useMemo(() => Array.from({ length: players }, (_, i) => i < humans ? (names[i].trim() || `Player ${i + 1}`) : botNames[i - humans]), [players, humans, names, botNames]);
-    const changeTerrain = (key: 'hillHeight' | 'roughness' | 'obstacles' | 'trees' | 'wind', value: number) => setTerrain(old => ({ ...old, [key]: key === 'obstacles' ? Math.max(ARTILLERY_MIN_OBSTACLES, Math.min(ARTILLERY_MAX_OBSTACLES, value)) : value }));
+    const changeTerrain = (key: 'hillHeight' | 'roughness' | 'obstacles' | 'wind', value: number) => setTerrain(old => ({ ...old, [key]: key === 'obstacles' ? Math.max(ARTILLERY_MIN_OBSTACLES, Math.min(ARTILLERY_MAX_OBSTACLES, value)) : value }));
     const randomizeScene = () => {
         const seed = 1 + Math.floor(Math.random() * 999999);
         setTerrain({ seed, hillHeight: 55 + Math.floor(Math.random() * 46), roughness: Math.floor(Math.random() * 101), trees: 1 + Math.floor(Math.random() * 4), obstacles: ARTILLERY_MIN_OBSTACLES + Math.floor(Math.random() * (ARTILLERY_MAX_OBSTACLES - ARTILLERY_MIN_OBSTACLES + 1)), wind: Math.floor(Math.random() * 31) });
@@ -976,7 +1002,7 @@ export default function CraterClashScreen() {
         <Copy>Last team standing wins in Teams; last tank standing wins in Free-for-all. At 80 turns, the side with more total health wins; tied health is a draw. Take turns, carve craters, and use the landscape to your advantage.</Copy>{[
                 ['1 · Aim your arc', 'Drag anywhere on the battlefield, or adjust Angle and Power. 0° points right, 90° points straight up, and 180° points left. Controls allow 5–175°. More power sends your shot farther. Each tank remembers its angle and power. Returning turns and successful movement make small settling adjustments; blocked moves, shields, and menus leave your aim unchanged.'],
                 ['2 · Read the wind', 'The windsock shows the direction and strength of the breeze. Wind holds steady for two to four completed turns before changing, and stays fixed while you aim or fire. Your aim guide is a starting direction, so watch each shot and adjust.'],
-                ['Match scores', 'The compact scoreboard sits above the battlefield beside Pause and the timer. Earn one point per enemy health point damaged and lose one point per damage to buildings, houses, bridges, or towers. Shields, self-damage, and friendly damage earn no points. Scores carry across rounds; a new match starts at zero. Survival still decides the round winner.'],
+                ['Match scores', 'The compact scoreboard sits above the battlefield beside Pause and the timer. Earn one point per enemy health point damaged and lose one point per damage to buildings, houses, bridges, or towers. Ground-fired payloads earn an extra 10% per 200 units of horizontal range, smoothly scaled up to 50%. Airstrike, Hellfire, Guided Missile, and the falling moon receive no distance bonus. Building penalties are not multiplied. Shields, self-damage, and friendly damage earn no points. Scores carry across rounds; a new match starts at zero. Survival still decides the round winner.'],
                 ['3 · Choose your impact', 'Standard shells are unlimited. Burst spreads three shots; Ricochet bounces once or twice off terrain and any obstacle surface, losing speed; direct tank and shield hits detonate immediately; Quake sends a ground shock through tanks and cover within 150 units while leaving a smaller 45-unit crater at impact. Quake also disturbs aim and power: closer shocks and greater damage cause larger adjustments; Heavy hits harder; EMP deals damage and disrupts air weapons and guided missiles without digging terrain or breaking cover. Active shields block EMP damage and disable effects entirely. An unshielded enemy hit by EMP loses Airstrike, Hellfire and Guided Missile for its next two turns. Electrical currents persist around the tank and its badge counts down remaining turns; normal payloads and movement still work. Shields block both EMP damage and disruption. One airstrike is shared by all tanks each round. It unlocks late, drops two successive bursts of three missiles at random positions, and does not use angle or power. Once anyone uses it, it is gone for everyone until the next round. Bunker Buster drills deep at a slight angle through cover and soil before a visible underground blast; Shell Shock splits overhead into five falling bomblets. Hellfire uses timed release: select it and press FIRE for the local 3–2–1 countdown above your tank. The drone then flies in from your side of the battlefield. When the drone has cleared cover, click or tap once to launch at that point. The themed target cursor appears during the flyover. No preliminary target mark is needed. It dives toward the clicked point with limited steering, then commits to its path: early releases can hit cover and late releases can miss. Guided Missile has two rounds: it rises from the tank, counts down locally, then follows your pointer or touch drag with gradual turns. EMP disables it. Grenade has three rounds and a five-second fuse, with a lighter 28-damage compact blast. Air defense has one activation per round with two interceptor missiles and secretly protects you and nearby teammates within 240 units for four completed turns, activated from Defenses without ending your turn. Crab walk has one charge per round: arm it for one automatic dodge when an incoming impact threatens within 90 units. It moves up to 40 units using fuel, and cover, craters, and slopes can block escape. Crab walk is limited to one use per round, including Practice mode. Shield also has one charge per round in all modes. Practice mode allows unlimited Air defense activations. If the drone enters a protected local area, one interceptor is spent and hits it after 2.4 seconds and it falls into destructible wreckage. Release Hellfire before interception or lose the missile and your turn. A Hellfire missile already released continues to its target. Air Defense also warns before launching at Guided Missiles in its local area. After a brief warning, the interceptor keeps flying and pursues with limited turning ability. Steer to evade it: only actual contact destroys your missile, and a missed interceptor eventually runs out of fuel. Each launched interceptor uses one of the two rounds, even if the missile lands first. Direct missile impacts drain full missile damage from shield energy; any excess damages the tank. Airstrikes show brief impact warnings but are not intercepted by Air Defense. An intercepted guided missile loses its ammo and turn without causing blast damage. Menus pause the interception. Ammo is normally spent on release; an intercepted unreleased drone also costs its Hellfire. The drone continues until it exits. Toggle Hellfire off or change payload to disarm. If the pass ends unused, press FIRE for another countdown. The ordinary turn timer pauses during the countdown but resumes during the flyover. In Practice mode every payload is unlimited and Airstrike is available from the start. Normal special ammo refills each round. Check the counts beside each weapon.'],
                 ['4 · Protect your crew', 'Tanks start each round with 150 HP. Use the Shield button by movement, or double-tap your active tank, then confirm SHIELDS UP?? before firing. It loses 10 energy each completed turn in addition to damage taken, lasting at most five turns, and completely blocks EMP; it expires sooner if its energy is depleted. The shield flickers out when it expires or breaks. Terrain can still collapse beneath you. Falling into a crater can hurt.'],
                 ['5 · Keep the match moving', 'At turn 80, the team with the most total health wins (or the healthiest tank in Free-for-all). A tie is a draw. Next round creates fresh terrain and keeps your win totals.'],
@@ -1031,12 +1057,11 @@ export default function CraterClashScreen() {
             <View style={styles.wrap}>{(['easy', 'normal', 'hard'] as const).map(d => <Choice key={d} label={d[0].toUpperCase() + d.slice(1)} selected={difficulty === d} onPress={() => setDifficulty(d)}/>)}</View>
             </SetupCell></View> : null}{matchRules}{preferences}{appearance}<View style={{ gap: 8, paddingTop: 4 }}>
         <Copy style={styles.heading}>Scene generator</Copy>
-        <Copy>Choose the character of your battlefield. Its exact layout stays hidden until launch. Include {ARTILLERY_MIN_OBSTACLES}–{ARTILLERY_MAX_OBSTACLES} trees, outcrops, buildings, eight smaller house styles, boulders, and rocks for destructible cover. The Trees dial reserves part of that obstacle total for trees. Planetary worlds replace all Earth structures with alien crystal growths, spires, and mineral formations.</Copy>
+        <Copy>Choose the character of your battlefield. Its exact layout stays hidden until launch. Include {ARTILLERY_MIN_OBSTACLES}–{ARTILLERY_MAX_OBSTACLES} trees, outcrops, buildings, eight smaller house styles, boulders, and rocks for destructible cover. Trees count toward the obstacle total, alongside the other cover types. Planetary worlds replace all Earth structures with alien crystal growths, spires, and mineral formations.</Copy>
         <View style={[styles.wrap, { gap: 16 }]}>
         <SceneDial onInteractionChange={setControlDragging} label="Hill height" value={terrain.hillHeight} min={0} max={100} onChange={v => changeTerrain('hillHeight', v)}/>
         <SceneDial onInteractionChange={setControlDragging} label="Roughness" value={terrain.roughness} min={0} max={100} onChange={v => changeTerrain('roughness', v)}/>
         <SceneDial onInteractionChange={setControlDragging} label="Obstacles" value={terrain.obstacles} min={ARTILLERY_MIN_OBSTACLES} max={ARTILLERY_MAX_OBSTACLES} unit="" onChange={v => changeTerrain('obstacles', v)}/>
-        <SceneDial onInteractionChange={setControlDragging} label={['lunar','gasgiant','volcanic'].includes(scenery)?'Alien formations':'Trees'} value={Math.min(terrain.trees,terrain.obstacles)} min={0} max={terrain.obstacles} unit="" onChange={v => changeTerrain('trees', v)}/>
         <SceneDial onInteractionChange={setControlDragging} label="Wind strength" value={terrain.wind} min={0} max={30} unit="" onChange={v => changeTerrain('wind', v)}/>
         </View>
         <View style={styles.wrap}>

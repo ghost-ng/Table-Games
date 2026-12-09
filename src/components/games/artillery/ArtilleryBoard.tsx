@@ -1,3 +1,4 @@
+import {coverDamagePatches,coverDamagePalette,coverDamageSlice} from '../../../utils/artillery-cover-damage';
 import { alienFormation, alienFormationDescription, alienFormationSlice, alienFormationSeamSlice } from '../../../utils/artillery-alien-formations';
 import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
 import { MissileFlame } from './MissileFlame';
@@ -57,7 +58,8 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, digital, terr
     const width = obstacle.width * scale, height = obstacle.height * scale;
     const health = Math.max(0, Math.min(1, obstacle.hp / Math.max(1, obstacle.maxHp)));
     const substance = materialForObstacle({ ...obstacle, kind: obstacle.kind ?? 'rock' });
-    const damageMarks = obstacleDamageMarks({ ...obstacle, kind: obstacle.kind ?? 'rock' });
+    const damageMarks = ['building','house','tree'].includes(obstacle.kind??'')?[]:obstacleDamageMarks({ ...obstacle, kind: obstacle.kind ?? 'rock' });
+    const damagePatches=coverDamagePatches(obstacle),damageColors=coverDamagePalette(material.light,material.shade,material.bark,retro);
     const structural = !alien && (obstacle.kind === 'bridge' || obstacle.kind === 'tower');
     const rows = 48;
     const bands: React.ReactNode[] = [];
@@ -131,6 +133,7 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, digital, terr
           {houseStyle === 7 && y > .8 ? [.1, .35, .6, .85].map(x => <View key={x} style={{ position: 'absolute', left: (x - left) * width, width: width * .08, top: 0, bottom: 0, backgroundColor: material.bark }}/>) : null}
           {y > .72 && houseStyle !== 7 ? <View style={{ position: 'absolute', left: (.43 - left) * width, width: width * .16, top: 0, bottom: 0, backgroundColor: material.shade }}/> : null}
         </> : null}
+        {coverDamageSlice(damagePatches,y).map((patch,i)=><View key={`detail-${i}`} style={{position:'absolute',left:(patch.left-left)*width,width:(patch.right-patch.left)*width,top:0,bottom:0,backgroundColor:damageColors[patch.tone],opacity:patch.opacity}}/>)}
       </View>);
         }
     }

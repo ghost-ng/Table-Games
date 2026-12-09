@@ -64,7 +64,7 @@ export const ARTILLERY_WEAPONS = {
   airstrike: { name: 'Airstrike', description: 'One shared late-round strike: two bursts of three missiles across the battlefield.', radius: 24, damage: 36 },
   shell: { name: 'Standard', description: 'Reliable blast. Unlimited ammunition.', radius: 35, damage: 38 },
   burst: { name: 'Burst', description: 'Three shells spread across the target.', radius: 25, damage: 26 },
-  quake: { name: 'Quake', description: 'Ground shock damages tanks and cover within 150 units and disrupts nearby aim in proportion to the shock. A smaller 45-unit crater stays at impact.', radius: 45, shockRadius: 150, damage: 47 },
+  quake: { name: 'Quake', description: 'Ground shock damage fades from full strength at the epicenter to zero at 150 units, disrupting nearby aim in proportion to the shock. A smaller 45-unit crater stays at impact.', radius: 45, shockRadius: 150, damage: 47 },
   heavy: { name: 'Heavy', description: '64 damage on a direct hit; compact blast.', radius: 32, damage: 64 },
   drill: { name: 'Drill', description: 'Burrows 45 units into soil. Detonates on tanks or cover.', radius: 40, damage: 34 },
   ricochet: { name: 'Ricochet', description: 'Bounces off terrain and obstacle surfaces once or twice, losing speed. Tank and shield hits detonate.', radius: 32, damage: 43 },
@@ -426,8 +426,14 @@ export function getArtilleryDronePosition(state: ArtilleryState, elapsedSeconds:
 }
 function payloadImpact(state: ArtilleryState, point: ArtilleryPoint, previous = point): ArtilleryPoint | null {
   if (point.x < 0 || point.x > ARTILLERY_WIDTH) return null;
-  const hit = tankContact(state, previous, point); if (hit) return hit;
-  if (state.obstacles.some(o=>o.hp>0 && obstacleContains(o,point.x,point.y))) return {...point};
+  let hit = tankContact(state, previous, point);
+  // Sweep the entire flight segment so narrow branches and trunks cannot be skipped.
+  for (const obstacle of state.obstacles) {
+    if (obstacle.hp <= 0) continue;
+    const candidate = obstacleSegmentContact(obstacle, previous, point);
+    if (candidate && (!hit || Math.hypot(candidate.x-previous.x,candidate.y-previous.y) < Math.hypot(hit.x-previous.x,hit.y-previous.y))) hit = candidate;
+  }
+  if (hit) return hit;
   const ground = terrainHeight(state.terrain, point.x);
   return point.y >= ground ? {x:point.x,y:ground} : null;
 }
@@ -747,7 +753,7 @@ function resolveCrabWalk(state: ArtilleryState, aim: ArtilleryAim): { battlefiel
     const quake=aim.weapon==='quake',radius=quake?ARTILLERY_WEAPONS.quake.shockRadius:blast.radius;
     const distance=Math.hypot(tank.x-blast.x,tank.y-(quake?terrainHeight(state.terrain,blast.x):blast.y));
     const direct=!quake && artilleryTankContact(tank,blast,blast)!==null;
-    return sum+(quake?(distance<=radius?ARTILLERY_WEAPONS.quake.damage*(1-.65*distance/radius):0):ARTILLERY_WEAPONS[aim.weapon].damage*clamp(1-Math.max(0,(direct?0:distance)-13)/radius,0,1));
+    return sum+(quake?(distance<=radius?ARTILLERY_WEAPONS.quake.damage*(1-distance/radius):0):ARTILLERY_WEAPONS[aim.weapon].damage*clamp(1-Math.max(0,(direct?0:distance)-13)/radius,0,1));
   },0);
   while(true) {
     const paths=shot.paths ?? [shot.path];
@@ -826,7 +832,7 @@ export function fireArtilleryShot(state: ArtilleryState, aim: ArtilleryAim, expe
     tank.shield -= absorbed; if(tank.shield===0) tank.shieldTurns=0; tank.hp = Math.max(0, tank.hp - (amount - absorbed));
     if (tank.hp === 0) eliminations.push(`${tank.name} was eliminated by ${cause} (${beforeHP} HP lost).`);
   };
-  const quakeDamage = (distance: number) => distance <= ARTILLERY_WEAPONS.quake.shockRadius ? Math.round(ARTILLERY_WEAPONS.quake.damage * (1 - 0.65 * distance / ARTILLERY_WEAPONS.quake.shockRadius)) : 0;
+  const quakeDamage = (distance: number) => distance <= ARTILLERY_WEAPONS.quake.shockRadius ? Math.round(ARTILLERY_WEAPONS.quake.damage * (1 - distance / ARTILLERY_WEAPONS.quake.shockRadius)) : 0;
   for (const explosion of shot.explosions) {
     const shockY = terrainHeight(state.terrain, explosion.x);
     for (const tank of next.tanks) {
@@ -894,7 +900,15 @@ export function fireArtilleryShot(state: ArtilleryState, aim: ArtilleryAim, expe
     deal(tank, aim.weapon === 'bunker' || shot.moon ? Math.min(12, fallDamage) : fallDamage, true, false, 'fall damage'); tank.y = y;
   }
   if(shot.explosions.length){
-    const enemyDamage=state.tanks.reduce((sum,tank)=>sum+(tank.id!==actor.id && (!state.teamMode || tank.team!==actor.team)?Math.max(0,tank.hp-next.tanks.find(t=>t.id===tank.id)!.hp):0),0);
+    const distanceBonusEligible=!shot.moon && !['airstrike','hellfire','guided'].includes(aim.weapon);
+    const launchX=state.tanks[state.current].x;
+    const enemyDamage=state.tanks.reduce((sum,tank)=>{
+      if(tank.id===actor.id || state.teamMode && tank.team===actor.team)return sum;
+      const damage=Math.max(0,tank.hp-next.tanks.find(t=>t.id===tank.id)!.hp);
+      // Use pre-shot horizontal separation, never flight length or post-blast movement.
+      const bonus=distanceBonusEligible?Math.round(damage*Math.min(.5,Math.abs(tank.x-launchX)/2000)):0;
+      return sum+damage+bonus;
+    },0);
     const structureDamage=state.obstacles.reduce((sum,original)=>{
       if(!['building','house','bridge','tower'].includes(original.kind) || original.hp<=0)return sum;
       const remaining=next.obstacles.find(obstacle=>obstacle.id===original.id);

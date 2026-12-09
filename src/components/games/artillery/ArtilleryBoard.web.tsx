@@ -1,3 +1,4 @@
+import {coverDamagePatches,coverDamagePalette} from '../../../utils/artillery-cover-damage';
 import { alienFormation, alienFormationDescription, alienFormationFacets, alienFormationSeams } from '../../../utils/artillery-alien-formations';
 import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
 import { tankAppearancePalette, tankAppearanceProfile } from '../../../utils/artillery-tank-appearance';
@@ -450,10 +451,14 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.fillStyle = '#c4a16b'; ctx.fillRect(width * .08, height * .72, width * .2, Math.max(1.5, height * .025));
           ctx.fillStyle = '#9bd5cd'; ctx.fillRect(width * .71, height * .46, width * .09, Math.max(1, height * .025));
         }
-        for (const mark of obstacleDamageMarks({ ...obstacle, kind })) {
+        for (const mark of (['building','house','tree'].includes(kind)?[]:obstacleDamageMarks({ ...obstacle, kind }))) {
           ctx.strokeStyle = mark.style === 'splinter' ? '#352516' : mark.style === 'bend' ? '#d3e5e7' : '#15202e';
           ctx.lineWidth = mark.width + (1-health);
           ctx.beginPath(); mark.points.forEach((point,index) => index === 0 ? ctx.moveTo(point.x*width,point.y*height) : ctx.lineTo(point.x*width,point.y*height)); ctx.stroke();
+        }
+        const damageColors=coverDamagePalette(material.light,material.dark,material.bark,retro);
+        for(const patch of coverDamagePatches({...obstacle,kind})){
+          ctx.save();ctx.globalAlpha*=patch.opacity;polygon(patch.points,damageColors[patch.tone]);ctx.restore();
         }
         ctx.restore();
         silhouette(); ctx.strokeStyle = neon ? arcade.ink : retro ? '#000022' : material.dark + 'b0'; ctx.lineWidth = neon || retro ? 1.5 : 0.8; ctx.stroke();

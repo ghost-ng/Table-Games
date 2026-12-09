@@ -1,6 +1,8 @@
+import type { TankAppearanceId } from '../../../utils/artillery-tank-appearance';
 import type { ArtilleryMaterial, StructureSupport } from '../../../engines/artillery-materials';
 import { createShotPlayback } from '../../../utils/artillery-animation';
 export type BoardTank = {
+  appearance?: TankAppearanceId;
   id: string | number;
   name: string;
   human: boolean;

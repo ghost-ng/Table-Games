@@ -1,3 +1,6 @@
+import { alienFormation, alienFormationDescription } from '../../../utils/artillery-alien-formations';
+import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
+import { tankAppearancePalette, tankAppearanceProfile } from '../../../utils/artillery-tank-appearance';
 import {LaunchCountdown} from './LaunchCountdown';
 import { structureCollapseFrame } from '../../../utils/artillery-collapse';
 import {GuidedMissileOverlay} from './GuidedMissileOverlay';
@@ -136,6 +139,17 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         value = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
         return ((value ^ (value >>> 16)) >>> 0) / 4294967296;
       };
+      // Draw in missile-local coordinates: exhaust always extends behind the nozzle.
+      const flame = (nozzle: number, length = 22, width = 8) => {
+        const colors = missileFlamePalette(styleMode);
+        ctx.save(); ctx.shadowBlur = 0;
+        [1, .68, .35].forEach((fraction, index) => {
+          ctx.fillStyle = [colors.outer, colors.inner, colors.core][index];
+          if (retro) ctx.fillRect(nozzle - length * fraction, -width * fraction / 2, length * fraction, width * fraction);
+          else { ctx.beginPath(); ctx.moveTo(nozzle, -width * fraction / 2); ctx.lineTo(nozzle - length * fraction, 0); ctx.lineTo(nozzle, width * fraction / 2); ctx.closePath(); ctx.fill(); }
+        });
+        ctx.restore();
+      };
       const tankColor = (index: number) => COLORS[state.teamMode ? (state.tanks[index]?.team ?? index % 2) % 2 : index % COLORS.length];
       ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
       ctx.clearRect(0, 0, W, H);
@@ -260,6 +274,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         const { width, height } = obstacle;
         const kind = obstacle.kind ?? 'rock';
         const material = digital ? { light: '#8b9c8c', stone: '#4d5d52', dark: '#1b2b2c', accent: '#a4b59a', window: '#8bc9c3', leaf: '#3d5846', leafDark: '#213a30', bark: '#4e5141' } : neon ? { ...MATERIALS[scenery], light: arcade.light, stone: arcade.stone, dark: arcade.ink, accent: arcade.accent, window: arcade.window, leaf: arcade.leaf, leafDark: arcade.deep } : retro ? { ...MATERIALS[scenery], light: retroLight, stone: '#777799', dark: '#222244', accent: '#aaaaff', leaf: '#00aa55', leafDark: '#005533', bark: '#aa5500', window: '#ffff55' } : MATERIALS[scenery];
+        const alien = alienFormation(scenery, kind);
         const outline = obstacleOutline(kind);
         let salt = 0;
         for (const character of String(obstacle.id)) salt = Math.imul(salt, 31) + character.charCodeAt(0) | 0;
@@ -294,7 +309,24 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         const stone = ctx.createLinearGradient(0, 0, width, height);
         stone.addColorStop(0, material.light); stone.addColorStop(0.45, material.stone); stone.addColorStop(1, material.dark);
         ctx.fillStyle = retro ? material.stone : stone; ctx.fillRect(0, 0, width, height);
-        if (kind === 'tree') {
+        if (alien) {
+          // Mineral facets stay clipped to the exact collision silhouette, including spire roots.
+          ctx.fillStyle = alien.base; ctx.fillRect(0,0,width,height);
+          polygon([[.48,0],[.34,.48],[.12,1],[.48,1],[.62,.4]],alien.light);
+          polygon([[.48,0],[.62,.4],[.48,1],[1,1],[.83,.35]],alien.dark);
+          polygon([[.08,.38],[.38,.26],[.32,.69],[.08,.82]],alien.light+'99');
+          polygon([[.65,.22],[.93,.45],[.74,.78],[.58,.63]],alien.base);
+          ctx.lineWidth = retro ? 2 : 1.4; ctx.strokeStyle = alien.seam;
+          for (let vein=0;vein<3;vein++) {
+            const x=.24+vein*.25;
+            ctx.beginPath(); ctx.moveTo(width*x,height*.18); ctx.lineTo(width*(x-.07),height*.44); ctx.lineTo(width*(x+.035),height*.59); ctx.lineTo(width*(x-.02),height*.94); ctx.stroke();
+          }
+          // Gas-giant growths have steady luminous nodes; basalt has hot mineral seams.
+          if(scenery==='gasgiant') for(let node=0;node<5;node++) {
+            ctx.fillStyle=alien.seam; const x=width*(.3+(node%2)*.35), y=height*(.24+node*.13);
+            if(retro)ctx.fillRect(x-2,y-2,4,4);else{ctx.beginPath();ctx.arc(x,y,Math.max(1.5,width*.035),0,Math.PI*2);ctx.fill();}
+          }
+        } else if (kind === 'tree') {
           ctx.fillStyle = material.bark; ctx.fillRect(0, 0, width, height);
           ctx.fillStyle = '#211d263b'; ctx.fillRect(width * 0.51, 0, width * 0.1, height);
           ctx.strokeStyle = '#dcc8a366'; ctx.lineWidth = 1;
@@ -476,40 +508,26 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(-4, -59); ctx.lineTo(4, -59); ctx.lineTo(0, -53); ctx.closePath(); ctx.fill();
           ctx.shadowColor = color; ctx.shadowBlur = realistic || neon || digital ? 0 : 12;
         }
-        if (digital) {
-          const armor = (points: number[][], fill: string, stroke = '#9aa99a') => {
-            ctx.beginPath(); points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = stroke; ctx.lineWidth = .8; ctx.stroke();
-          };
-          armor([[-23,-7],[-18,-12],[18,-12],[24,-6],[20,3],[-19,3]], '#141e20', '#738278');
-          for (let wheel = -16; wheel <= 16; wheel += 8) { ctx.fillStyle = '#68766a'; ctx.beginPath(); ctx.arc(wheel,-3,3,0,Math.PI*2); ctx.fill(); ctx.fillStyle='#263431'; ctx.fillRect(wheel-1,-4,2,2); }
-          armor([[-23,-9],[-15,-18],[14,-18],[24,-9],[19,-6],[-20,-6]], '#627058');
-          armor([[-15,-17],[-4,-17],[-1,-11],[-9,-7],[-19,-9]], '#303f35', '#303f35');
-          armor([[6,-17],[13,-17],[21,-10],[11,-8],[3,-11]], '#8b9270', '#8b9270');
-          ctx.fillStyle = color; ctx.fillRect(-21,-9,7,2); ctx.fillRect(14,-9,7,2);
-          ctx.save(); ctx.translate(0,-19); ctx.rotate(-turretAngle); ctx.fillStyle='#172929'; ctx.fillRect(0,-3,31,6); ctx.fillStyle='#9aa58c'; ctx.fillRect(0,-2,28,3); ctx.fillStyle='#2a3e3c'; ctx.fillRect(26,-3,6,6); ctx.restore();
-          armor([[-11,-18],[-7,-27],[7,-27],[13,-20],[8,-16],[-8,-16]], '#536650');
-          armor([[-7,-26],[0,-26],[4,-20],[-4,-18],[-9,-20]], '#879078', '#879078');
-          ctx.strokeStyle='#99b2a3'; ctx.lineWidth=.8; ctx.beginPath(); ctx.moveTo(-7,-26); ctx.lineTo(-9,-37); ctx.stroke();
-          ctx.fillStyle='#8bd6d0'; ctx.fillRect(5,-25,4,2);
-          ctx.fillStyle=color; ctx.fillRect(-3,-23,7,6); ctx.fillStyle='#13272b'; ctx.font='bold 6px monospace'; ctx.textAlign='center'; ctx.fillText(String(index+1),.5,-18);
-          if (selected) { ctx.strokeStyle=color; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(-28,-17);ctx.lineTo(-28,7);ctx.lineTo(-16,7);ctx.moveTo(28,-17);ctx.lineTo(28,7);ctx.lineTo(16,7);ctx.stroke(); }
-        } else {
-        ctx.fillStyle = neon ? '#061024' : retro ? '#000022' : '#101b2d'; ctx.strokeStyle = color; ctx.lineWidth = neon ? 2.5 : 1.4;
-        ctx.shadowColor = color; ctx.shadowBlur = 0;
-        ctx.beginPath(); ctx.roundRect(-20, -9, 40, 13, retro ? 0 : 6); ctx.fill(); ctx.stroke(); ctx.shadowBlur = 0;
-        for (let wheel = -12; wheel <= 12; wheel += 8) {
-          ctx.fillStyle = retro ? '#aaaaaa' : neon ? '#a3cbeb' : '#4b6475'; ctx.beginPath(); if (retro) ctx.rect(wheel - 3, -5, 6, 6); else ctx.arc(wheel, -2, 3, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#131d2c'; ctx.beginPath(); ctx.arc(wheel, -2, 1, 0, Math.PI * 2); ctx.fill();
+        const profile = tankAppearanceProfile(tank.appearance);
+        const paint = tankAppearancePalette(color, styleMode);
+        ctx.shadowBlur = 0;
+        profile.parts.forEach(part => {
+          ctx.fillStyle = paint[part.tone];
+          ctx.strokeStyle = part.tone === 'track' ? color : paint.outline;
+          ctx.lineWidth = neon ? 1.5 : .8;
+          ctx.beginPath(); ctx.roundRect(part.x, part.y - 6, part.width, part.height, retro ? 0 : part.radius ?? 0); ctx.fill();
+          if (part.tone === 'body' || part.tone === 'track') ctx.stroke();
+        });
+        for (const wheel of [-14,-7,0,7,14]) {
+          ctx.fillStyle = paint.panel; ctx.beginPath();
+          if (retro) ctx.rect(wheel - 1, -4, 2, 2); else ctx.arc(wheel, -3, 1.2, 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.fillStyle = color; ctx.beginPath(); if (retro) { ctx.rect(-18, -15, 36, 6); ctx.rect(-12, -20, 24, 5); } else { ctx.moveTo(-19, -10); ctx.lineTo(-12, -19); ctx.lineTo(11, -19); ctx.lineTo(20, -10); ctx.closePath(); } ctx.fill();
-        if (neon) { ctx.strokeStyle = '#e6ffff'; ctx.lineWidth = 1.5; ctx.stroke(); }
-        ctx.fillStyle = '#ffffff70'; ctx.fillRect(-10, -18, 17, 2);
-        ctx.strokeStyle = '#102238'; ctx.lineWidth = 8; ctx.lineCap = retro ? 'square' : 'round';
+        ctx.strokeStyle = paint.outline; ctx.lineWidth = 7; ctx.lineCap = retro ? 'square' : 'round';
         ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(Math.cos(turretAngle) * 26, -17 - Math.sin(turretAngle) * 26); ctx.stroke();
-        ctx.strokeStyle = color; ctx.lineWidth = 5; ctx.stroke(); ctx.lineCap = 'butt';
-        ctx.fillStyle = color; ctx.beginPath(); if (retro) ctx.rect(-8, -25, 16, 8); else ctx.arc(0, -17, 8, Math.PI, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#0b1a2d'; ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(index + 1), 0, -9);
-        }
+        ctx.strokeStyle = digital ? paint.panel : color; ctx.lineWidth = 4; ctx.stroke(); ctx.lineCap = 'butt';
+        ctx.fillStyle = color; ctx.fillRect(-4, -14, 8, 7);
+        ctx.fillStyle = '#102238'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(String(index + 1), 0, -8);
         ctx.fillStyle = '#061322c0'; ctx.fillRect(-23, -45, 46, 5);
         ctx.fillStyle = tank.hp > ARTILLERY_START_HEALTH * 0.3 ? color : '#ff737e'; ctx.fillRect(-23, -45, 46 * clamp(tank.hp / ARTILLERY_START_HEALTH, 0, 1), 5);
         if (tank.shield > 0) { ctx.fillStyle = '#a3eaff'; ctx.fillRect(-23, -37, 46 * clamp(tank.shield / 50, 0, 1), 2); }
@@ -579,7 +597,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.strokeStyle = trail; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-65,0); ctx.lineTo(-8,0); ctx.stroke();
           ctx.fillStyle = '#e6eef2'; ctx.strokeStyle = '#283c4b'; ctx.lineWidth = 1;
           ctx.beginPath(); ctx.moveTo(10,0); ctx.lineTo(3,-3); ctx.lineTo(-9,-3); ctx.lineTo(-12,-6); ctx.lineTo(-11,0); ctx.lineTo(-12,6); ctx.lineTo(-9,3); ctx.lineTo(3,3); ctx.closePath(); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = '#ffc36d'; ctx.fillRect(-15,-2,5,4);
+          flame(-11, 25, 9);
         }
         ctx.restore();
       }
@@ -615,6 +633,11 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         }ctx.restore();
       }
       const displayFrame = shotDisplayFrame(shot, progress);
+      airstrikeWarningFrame(displayFrame.shot, displayFrame.progress).forEach(mark => {
+        ctx.save(); ctx.strokeStyle = missileFlamePalette(styleMode).inner; ctx.fillStyle = '#cf783322'; ctx.lineWidth = 2;
+        ctx.beginPath(); if (retro) ctx.rect(mark.x-mark.radius, mark.y-6, mark.radius*2, 12); else ctx.ellipse(mark.x, mark.y, mark.radius, 7, 0, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(mark.x-5,mark.y); ctx.lineTo(mark.x+5,mark.y); ctx.moveTo(mark.x,mark.y-4); ctx.lineTo(mark.x,mark.y+4); ctx.stroke(); ctx.restore();
+      });
       if (displayFrame.shot && displayFrame.shot.path.length) {
         const {shot, progress} = displayFrame;
         const weapon = shot.weapon ?? 'shell';
@@ -700,15 +723,15 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
             ctx.fillStyle = '#f6e8b4'; ctx.fillText(remaining, head.x, labelY); ctx.restore();
           } else if (weapon === 'airstrike' || weapon === 'hellfire' || weapon === 'guided') {
             const previous = path[Math.max(0, at - 1)];
-            ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(Math.atan2(head.y - previous.y, head.x - previous.x));
+            ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(missileHeading(path, at));
             ctx.shadowBlur = propsRef.current.reducedMotion ? 0 : 5;
             ctx.fillStyle = '#dbe7ec'; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(2, -3); ctx.lineTo(-6, -3); ctx.lineTo(-6, 3); ctx.lineTo(2, 3); ctx.closePath(); ctx.fill();
             ctx.fillStyle = '#738ca0'; ctx.fillRect(-5, -5, 3, 10); ctx.fillStyle = '#d96e43'; ctx.fillRect(1, -2.5, 2, 5);
-            ctx.fillStyle = '#ffd28c'; ctx.beginPath(); ctx.moveTo(-7, -2); ctx.lineTo(-12, 0); ctx.lineTo(-7, 2); ctx.closePath(); ctx.fill();
+            flame(-6);
             ctx.restore();
           } else if (weapon === 'heavy' || weapon === 'drill' || weapon === 'bunker') {
             const previous = path[Math.max(0, at - 1)];
-            ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(Math.atan2(head.y - previous.y, head.x - previous.x));
+            ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(missileHeading(path, at));
             ctx.beginPath(); ctx.moveTo(weapon === 'heavy' ? 8 : 10, 0); ctx.lineTo(3, -4); ctx.lineTo(-6, -4); ctx.lineTo(-6, 4); ctx.lineTo(3, 4); ctx.closePath(); ctx.fill();
             ctx.shadowBlur = 0; ctx.strokeStyle = effects.edge; ctx.lineWidth = 1.5;
             if (weapon === 'drill' || weapon === 'bunker') { for (let stripe = -4; stripe < 4; stripe += 3) { ctx.beginPath(); ctx.moveTo(stripe - 1, -3); ctx.lineTo(stripe + 2, 3); ctx.stroke(); } }
@@ -865,7 +888,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
   const empDescription = props.empStatus && props.empStatus.remainingTurns > 0 ? props.state.tanks.filter(tank => tank.hp > 0 && props.empStatus!.disabledIds.includes(tank.id)).map(tank => tank.name).join(', ') : '';
   const controlStyle: React.CSSProperties = { width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, border: '1px solid #7193a5', borderRadius: 7, background: '#102538', color: '#e7f8ff', fontSize: 18, fontWeight: 700, cursor: 'pointer', touchAction: 'manipulation' };
   return <div style={{ position: 'relative', width: '100%' }}>
-    <canvas ref={canvasRef} role="img" aria-label={`Scorch battlefield, ${props.scenery} landscape. Round ${props.state.round}. ${dodgeDescription} ${props.drone ? 'Drone flyover active. ' : ''} ${props.airDefenseIntercept ? props.airDefenseIntercept.phase === 'incoming' ? 'Air defense interceptor incoming.' : 'Drone falling.' : ''} ${empDescription ? `EMP disabled: ${empDescription}, ${props.state.tanks.filter(t => props.empStatus!.disabledIds.includes(t.id)).map(t => `${t.name}: ${t.empTurns ?? props.empStatus!.remainingTurns} turns remaining`).join("; ")}. ` : ''} ${props.state.tanks.map(t => `${t.name}: ${t.hp > 0 ? `${t.hp} health` : 'out'}`).join('. ')}. Cover: ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'building').length} buildings, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'rubble').length} rubble piles, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'house').length} houses, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'wreckage').length} wreckage pieces. Use the angle and power controls to aim.`}
+    <canvas ref={canvasRef} role="img" aria-label={`Scorch battlefield, ${props.scenery} landscape. Round ${props.state.round}. ${alienFormationDescription(props.scenery,props.state.obstacles)}${dodgeDescription} ${props.drone ? 'Drone flyover active. ' : ''} ${props.airDefenseIntercept ? props.airDefenseIntercept.phase === 'incoming' ? 'Air defense interceptor incoming.' : 'Drone falling.' : ''} ${empDescription ? `EMP disabled: ${empDescription}, ${props.state.tanks.filter(t => props.empStatus!.disabledIds.includes(t.id)).map(t => `${t.name}: ${t.empTurns ?? props.empStatus!.remainingTurns} turns remaining`).join("; ")}. ` : ''} ${props.state.tanks.map(t => `${t.name}: ${t.hp > 0 ? `${t.hp} health` : 'out'}`).join('. ')}. Cover: ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'building' && !alienFormation(props.scenery,o.kind)).length} buildings, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'rubble').length} rubble piles, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'house' && !alienFormation(props.scenery,o.kind)).length} houses, ${(props.state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'wreckage').length} wreckage pieces. Use the angle and power controls to aim.`}
     style={{ display: 'block', width: '100%', aspectRatio: '1000 / 560', borderRadius: 14, touchAction: !!props.onGuidance || panMode || !props.disabled ? 'none' : 'auto', cursor: panMode ? 'grab' : props.onGuidance ? 'crosshair' : props.disabled ? 'default' : props.targeting ? launchCursor(props.styleMode) : props.selectedWeapon === 'hellfire' ? 'default' : 'crosshair' }}
     onPointerDown={event => { if(!panMode && props.onGuidance && props.selectedWeapon==='guided' && event.button===0){event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);props.onGuidance(worldPoint(event));return;} if (event.button !== 0 || !event.isPrimary) return; if (panMode && cameraRef.current.zoom > OVERVIEW_ZOOM + 1e-8) { cancelGesture(); panDrag.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, cameraX: cameraRef.current.x, cameraY: cameraRef.current.y }; event.currentTarget.setPointerCapture(event.pointerId); return; } if (!canInteract || event.button !== 0 || dragging.current) return; dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); const candidate = !props.targeting && hitsActiveTank(event); tankTap.current = { x: event.clientX, y: event.clientY, time: Date.now(), actor: actorKey, candidate, moved: false, pointer: event.pointerId }; if (!candidate) { lastTankTap.current = null; aim(event); } }}
     onPointerMove={event => { if(!panMode && props.onGuidance && props.selectedWeapon==='guided'){props.onGuidance(worldPoint(event));return;} const pan = panDrag.current; if (pan && pan.pointer === event.pointerId) { const rect = event.currentTarget.getBoundingClientRect(); const zoom = cameraRef.current.zoom; updateCamera(zoom, pan.cameraX - (event.clientX - pan.x) / rect.width * W / zoom, pan.cameraY - (event.clientY - pan.y) / rect.height * H / zoom); return; } if (!dragging.current || !canInteract || tankTap.current?.pointer !== event.pointerId) return; const tap = tankTap.current; if (tap && event.pointerId === tap.pointer && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > 8) { tap.moved = true; lastTankTap.current = null; } if (!tap?.candidate) aim(event); }}
@@ -873,7 +896,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
     onPointerCancel={cancelGesture} onLostPointerCapture={() => { if (dragging.current || panDrag.current) cancelGesture(); }}
   />
     <LaunchCountdown weapon='hellfire' count={props.selectedWeapon==='hellfire'?props.countdown:undefined} x={props.state.tanks[props.state.current].x} y={props.state.tanks[props.state.current].y-43} bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}}/>
-    <GuidedMissileOverlay guided={props.guided} bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}} retro={props.styleMode==='retro'}/>
+    <GuidedMissileOverlay guided={props.guided} bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}} retro={props.styleMode==='retro'} styleMode={props.styleMode} reducedMotion={props.reducedMotion}/>
     <OffscreenProjectiles bounds={{x:camera.x,y:camera.y,width:W/camera.zoom,height:H/camera.zoom}} points={props.guided?.phase==='flight'?[{id:'guided-live',x:props.guided.x,y:props.guided.y,label:'Guided Missile',color:'#91efff'}]:shotIndicatorPoints(props.shot,props.progress)}/>
     <div role="group" aria-label="Battlefield view" style={{ position: 'absolute', top: props.viewControlsOffset?.top ?? 8, left: props.viewControlsOffset?.left ?? 8, display: 'flex', gap: 3, alignItems: 'center', zIndex: 5 }}>
       <button type="button" aria-label="Zoom out" disabled={camera.zoom <= OVERVIEW_ZOOM + 1e-8} onClick={() => changeZoom(-CAMERA_STEP)} style={{ ...controlStyle, opacity: camera.zoom <= OVERVIEW_ZOOM + 1e-8 ? 0.45 : 1 }}>−</button>

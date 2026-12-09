@@ -24,7 +24,7 @@ test('moon announcement precedes accelerated descent and impact',()=>{
  assert.equal(moonVisualFrame(shot,.8)?.falling,false);assert.equal(playback.progressAt(playback.durationMs),1);
 });
 test('large mountains get more health and withstand repeated Hellfire impacts',()=>{
- const mountains=Array.from({length:30},(_,i)=>createArtilleryGame({players:2,humanCount:2,scene:{seed:i+1,obstacles:8}}).obstacles.find(o=>o.kind==='mountain')!);
+ const mountains=Array.from({length:30},(_,i)=>createArtilleryGame({players:2,humanCount:2,scene:{seed:i+1,obstacles:8,trees:1}}).obstacles.find(o=>o.kind==='mountain')!);
  assert.ok(mountains.every(o=>o.hp>=120));const sorted=mountains.sort((a,b)=>a.width*a.height-b.width*b.height);assert.ok(sorted.at(-1)!.hp>sorted[0].hp);
  const state=flat();state.obstacles=[{id:0,kind:'mountain',x:500,y:225,width:110,height:140,hp:350,maxHp:350}];
  const aim=Array.from({length:9},(_,i)=>({angle:90,power:50,weapon:'hellfire' as const,droneOrigin:{x:100+i*80,y:60},target:{x:500,y:280}})).find(a=>traceShot(state,a).explosions.some(p=>p.x>445&&p.x<555&&p.y<365));

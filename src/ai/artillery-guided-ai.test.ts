@@ -24,6 +24,16 @@ test('AI excludes guided missiles when EMP locked or ammunition is exhausted',()
 test('AI arms air defense against guided-only threats without reading concealed enemy defenses',()=>{
  const state=battlefield();state.current=1;assert.equal(shouldActivateArtilleryAirDefense(state),true);
  state.tanks[0].empTurns=2;assert.equal(shouldActivateArtilleryAirDefense(state),false);state.tanks[0].empTurns=0;
- state.current=0;const aim=chooseArtilleryShot(state,'hard',()=>.5);state.tanks[1].airDefenseTurns=4;
+ state.current=0;const aim=chooseArtilleryShot(state,'hard',()=>.5);state.tanks[1].airDefenseTurns=4;state.tanks[1].airDefenseAmmo=2;
  assert.deepEqual(chooseArtilleryShot(state,'hard',()=>.5),aim);
+});
+
+test('AI replenishes exhausted interceptors in practice but preserves remaining rounds',()=>{
+ const state=battlefield();state.current=1;state.rules.practice=true;
+ const actor=state.tanks[1];actor.airDefenseTurns=3;actor.airDefenseAmmo=2;
+ assert.equal(shouldActivateArtilleryAirDefense(state),false);
+ actor.airDefenseAmmo=1;assert.equal(shouldActivateArtilleryAirDefense(state),false);
+ actor.airDefenseAmmo=0;assert.equal(shouldActivateArtilleryAirDefense(state),true);
+ state.rules.practice=false;actor.airDefenseCharges=0;
+ assert.equal(shouldActivateArtilleryAirDefense(state),false);
 });

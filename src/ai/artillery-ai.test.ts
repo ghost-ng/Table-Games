@@ -131,7 +131,7 @@ test('bots arm air defense against available enemy Hellfire, preserve shot, and 
 test('air defense ignores allies and AI does not read hidden enemy defenses when choosing shots', () => {
   const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, obstacles: 0 } });
   const shot = chooseArtilleryShot(state, 'normal', () => .5);
-  state.tanks[1].airDefenseTurns = 4;
+  state.tanks[1].airDefenseTurns = 4; state.tanks[1].airDefenseAmmo = 2;
   assert.deepEqual(chooseArtilleryShot(state, 'normal', () => .5), shot);
   state.teamMode = true; state.tanks[1].team = state.tanks[0].team;
   assert.equal(shouldActivateArtilleryAirDefense(state), false);
@@ -151,7 +151,7 @@ test('normal AI can use Hellfire to get past blocking cover with imperfect targe
   }
 });
 
-test('available airstrike is useful to bots and its two bursts deal stronger damage', () => {
+test('available airstrike is useful to sheltered bots and its two bursts deal stronger damage', () => {
   for (const difficulty of ['easy', 'normal', 'hard'] as const) {
     const state = createArtilleryGame({ players: 2, humanCount: 0, scene: { seed: 1, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
     state.turn = difficulty === 'easy' ? 7 : 4; state.airstrike.unlocked = true;
@@ -159,9 +159,10 @@ test('available airstrike is useful to bots and its two bursts deal stronger dam
     const air = { angle: 90, power: 50, weapon: 'airstrike' as const };
     const strike = traceShot(state, air); assert.equal(strike.explosions.length, 6);
     state.tanks[1].x = strike.explosions[2].x;
-    // Keep the shooter away from all six impacts; unsafe strikes should be rejected.
-    actor.x = Array.from({ length: 19 }, (_, i) => 25 + i * 50).sort((a, b) => Math.min(...strike.explosions.map(e => Math.abs(b - e.x))) - Math.min(...strike.explosions.map(e => Math.abs(a - e.x))))[0];
+    // Shelter is visible protection; the bot cannot know the actual random impacts.
+    actor.x = 100;
     state.obstacles = [-1, 1].map((side, id) => ({ id, kind: 'building' as const, x: actor.x + side * 45, y: -100, width: 20, height: 465, hp: 60, maxHp: 60 }));
+    state.obstacles.push({ id: 2, kind: 'building', x: actor.x, y: 200, width: 120, height: 10, hp: 10000, maxHp: 10000 });
     const chosen = chooseArtilleryShot(state, difficulty, () => .5);
     assert.equal(chosen.weapon, 'airstrike', difficulty);
     const result = fireArtilleryShot(state, air).state;

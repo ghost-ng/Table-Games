@@ -86,8 +86,8 @@ test('scene settings reproduce maps independently of random source and clamp num
   const options = { players: 4, humanCount: 1, scene: { seed: 3456, hillHeight: 80, roughness: 90, obstacles: 6, wind: 30 } };
   assert.deepEqual(createArtilleryGame({ ...options, rng: () => 0.1 }), createArtilleryGame({ ...options, rng: () => 0.9 }));
   const bounded = createArtilleryGame({ players: 2, humanCount: 1, scene: { seed: 1e8, hillHeight: -5, roughness: 150, obstacles: 99, wind: -2 } });
-  assert.deepEqual(bounded.scene, { seed: 999999, hillHeight: 0, roughness: 100, obstacles: 16, wind: 0 });
-  for (const key of ['seed', 'hillHeight', 'roughness', 'obstacles', 'wind']) for (const value of [NaN, Infinity, -Infinity]) assert.throws(() => createArtilleryGame({ players: 2, humanCount: 1, scene: { [key]: value } }));
+  assert.deepEqual(bounded.scene, { seed: 999999, hillHeight: 0, roughness: 100, obstacles: 16, trees: 2, alienFormations: false, wind: 0 });
+  for (const key of ['seed', 'hillHeight', 'roughness', 'obstacles', 'trees', 'wind']) for (const value of [NaN, Infinity, -Infinity]) assert.throws(() => createArtilleryGame({ players: 2, humanCount: 1, scene: { [key]: value } }));
   const flatScene = createArtilleryGame({ players: 2, humanCount: 1, scene: { seed: 1, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
   assert.ok(flatScene.terrain.every(y => y === 365)); assert.equal(flatScene.obstacles.length, 0); assert.equal(flatScene.wind, 0);
   assert.notDeepEqual(createArtilleryGame({ ...options, scene: { ...options.scene, seed: 3457 } }).terrain, createArtilleryGame(options).terrain);

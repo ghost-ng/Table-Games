@@ -1,3 +1,7 @@
+import { alienFormation, alienFormationDescription } from '../../../utils/artillery-alien-formations';
+import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
+import { MissileFlame } from './MissileFlame';
+import { TankAppearanceVisual } from './TankAppearanceVisual';
 import {LaunchCountdown} from './LaunchCountdown';
 import { structureCollapseFrame, type StructureCollapseFrame } from '../../../utils/artillery-collapse';
 import {GuidedMissileOverlay} from './GuidedMissileOverlay';
@@ -48,12 +52,13 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, digital, terr
 }) {
     const arcade = arcadePalette(scenery);
     const material = digital ? { stone: '#4d5d52', light: '#8b9c8c', shade: '#1b2b2c', snow: '#a4b5aa', leaf: '#3d5846', bark: '#4e5141', wall: '#55675c', window: '#8bc9c3' } : neon ? { ...MATERIALS[scenery], stone: arcade.stone, wall: arcade.stone, light: arcade.light, shade: arcade.ink, window: arcade.window, leaf: arcade.leaf } : retro ? { ...MATERIALS[scenery], stone: '#777799', light: '#aaaaff', shade: '#222244', window: '#ffff55', leaf: '#00aa55' } : MATERIALS[scenery];
+    const alien = alienFormation(scenery,obstacle.kind);
     const polygon = obstacleOutline(obstacle.kind);
     const width = obstacle.width * scale, height = obstacle.height * scale;
     const health = Math.max(0, Math.min(1, obstacle.hp / Math.max(1, obstacle.maxHp)));
     const substance = materialForObstacle({ ...obstacle, kind: obstacle.kind ?? 'rock' });
     const damageMarks = obstacleDamageMarks({ ...obstacle, kind: obstacle.kind ?? 'rock' });
-    const structural = obstacle.kind === 'bridge' || obstacle.kind === 'tower';
+    const structural = !alien && (obstacle.kind === 'bridge' || obstacle.kind === 'tower');
     const rows = 48;
     const bands: React.ReactNode[] = [];
     for (let row = 0; row < rows; row++) {
@@ -85,16 +90,22 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, digital, terr
         }
         for (let part = 0; part + 1 < visible.length; part += 2) {
             const left = visible[part], right = visible[part + 1];
-            const tree = obstacle.kind === 'tree', building = obstacle.kind === 'building', house = obstacle.kind === 'house';
+            const tree = !alien && obstacle.kind === 'tree', building = !alien && obstacle.kind === 'building', house = !alien && obstacle.kind === 'house';
             const houseStyle = (obstacle.houseStyle ?? 0) % 8;
             const snow = (scenery === 'aurora' || scenery === 'alpine') && y < .23 && !building;
-            const base = structural ? (digital ? '#4f645e' : '#657d8b') : obstacle.kind === 'rubble' ? MATERIAL_PROFILES[substance].color : obstacle.kind === 'wreckage' ? (y < .55 ? '#596b74' : '#829096') : house ? (y < .4 ? houseStyle === 6 ? material.light : houseStyle === 2 || houseStyle === 4 ? material.bark : material.shade : houseStyle === 4 ? material.bark : houseStyle === 5 ? material.light : material.wall) : snow ? material.snow : tree ? (y > .76 ? material.bark : material.leaf) : building ? material.wall : material.stone;
+            const base = alien ? alien.base : structural ? (digital ? '#4f645e' : '#657d8b') : obstacle.kind === 'rubble' ? MATERIAL_PROFILES[substance].color : obstacle.kind === 'wreckage' ? (y < .55 ? '#596b74' : '#829096') : house ? (y < .4 ? houseStyle === 6 ? material.light : houseStyle === 2 || houseStyle === 4 ? material.bark : material.shade : houseStyle === 4 ? material.bark : houseStyle === 5 ? material.light : material.wall) : snow ? material.snow : tree ? (y > .76 ? material.bark : material.leaf) : building ? material.wall : material.stone;
             const windows = building && ((y > .34 && y < .43) || (y > .58 && y < .67));
             bands.push(<View key={`${row}-${part}`} style={{ position: 'absolute', left: left * width, top: row * height / rows, width: (right - left) * width, height: height / rows + .3, overflow: 'hidden', backgroundColor: base }}>
-        <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '25%', backgroundColor: snow ? '#FFFFFF44' : material.light, opacity: tree ? .17 : .34 }}/>
-        <View style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: `${24 + Math.sin(y * 7) * 10}%`, backgroundColor: material.shade, opacity: .56 }}/>
-        {tree && y < .76 && row % 9 < 2 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: material.shade, opacity: .3 }}/> : null}
-        {!tree && !building && row % 11 === 0 ? <View style={{ position: 'absolute', left: '12%', right: '16%', top: 0, height: Math.max(.5, scale), backgroundColor: material.light, opacity: .32 }}/> : null}
+        <View style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '25%', backgroundColor: alien ? alien.light : snow ? '#FFFFFF44' : material.light, opacity: alien ? .65 : tree ? .17 : .34 }}/>
+        <View style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: `${24 + Math.sin(y * 7) * 10}%`, backgroundColor: alien ? alien.dark : material.shade, opacity: .56 }}/>
+        {!alien && tree && y < .76 && row % 9 < 2 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: material.shade, opacity: .3 }}/> : null}
+        {!alien && !tree && !building && row % 11 === 0 ? <View style={{ position: 'absolute', left: '12%', right: '16%', top: 0, height: Math.max(.5, scale), backgroundColor: material.light, opacity: .32 }}/> : null}
+        {alien ? <>
+          <View style={{position:'absolute',left:(.48-y*.23-left)*width,top:0,bottom:0,width:width*(.12+y*.16),backgroundColor:alien.light,opacity:.75}}/>
+          <View style={{position:'absolute',left:(.62-y*.14-left)*width,top:0,bottom:0,width:width*.2,backgroundColor:alien.dark,opacity:.8}}/>
+          {[.24,.49,.74].map((x,i)=>{const bend=y<.44?-(y-.18)*.07/.26:y<.59?-.07+(y-.44)*.105/.15:.035-(y-.59)*.055/.35;return y>.18&&y<.94?<View key={`vein${i}`} style={{position:'absolute',left:(x+bend-left)*width,width:Math.max(1,scale*1.4),top:0,bottom:0,backgroundColor:alien.seam}}/>:null;})}
+          {scenery==='gasgiant'&&[12,18,24,30,36].some(node=>Math.abs(row-node)<1.5)?<View style={{position:'absolute',left:((row%12<3?.3:.65)-left)*width,top:0,bottom:0,width:Math.max(2,scale*4),backgroundColor:alien.seam}}/>:null}
+        </> : null}
         {building && row % 12 === 0 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: Math.max(.5, scale), backgroundColor: material.shade, opacity: .3 }}/> : null}
         {windows ? [.25, .6].map(x => <View key={x} style={{ position: 'absolute', left: (x - left) * width, width: width * .13, top: 0, bottom: 0, backgroundColor: material.window, opacity: neon ? .95 : .8 }}/>) : null}
         {building && y > .78 ? <View style={{ position: 'absolute', left: (.43 - left) * width, width: width * .16, top: 0, bottom: 0, backgroundColor: material.shade }}/> : null}
@@ -229,7 +240,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     const projectileSize = weapon === 'heavy' ? 10 : (weapon === 'drill' || weapon === 'bunker') ? 8 : 6;
     useEffect(() => { if (targeting || selectedWeapon==='guided') { clearGesture(); setPanMode(false); } }, [targeting,selectedWeapon]);
     const empDescription = empStatus && empStatus.remainingTurns > 0 ? state.tanks.filter(tank => tank.hp > 0 && empStatus.disabledIds.includes(tank.id)).map(tank => tank.name).join(', ') : '';
-    return <View accessibilityLabel={`Scorch battlefield. Round ${state.round}. ${dodgeDescription} ${drone ? 'Drone flyover active. ' : ''} ${airDefenseIntercept ? airDefenseIntercept.phase === 'incoming' ? 'Air defense interceptor incoming.' : 'Drone falling.' : ''} ${empDescription ? `EMP disabled: ${empDescription}, ${Math.ceil(empStatus!.remainingTurns)} turns remaining. ` : ''}Cover: ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'building').length} buildings, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'rubble').length} rubble piles, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'house').length} houses, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'wreckage').length} wreckage pieces. Use the angle and power controls to aim.`} onLayout={event => setWidth(event.nativeEvent.layout.width)} onStartShouldSetResponder={() => !!onGuidance || canAim || panMode} onMoveShouldSetResponder={() => !!onGuidance || canAim || panMode} onResponderGrant={startGesture} onResponderMove={moveGesture} onResponderRelease={finishGesture} onResponderTerminate={clearGesture} style={[styles.board, { aspectRatio: 1000 / 560, borderRadius: retro ? 0 : 14, backgroundColor: digital ? '#0c1719' : retro ? '#00002a' : neon ? arcade.sky : scenery === 'sunset' ? '#472944' : '#112b45' }]}>
+    return <View accessibilityLabel={`Scorch battlefield. Round ${state.round}. ${alienFormationDescription(scenery,state.obstacles)}${dodgeDescription} ${drone ? 'Drone flyover active. ' : ''} ${airDefenseIntercept ? airDefenseIntercept.phase === 'incoming' ? 'Air defense interceptor incoming.' : 'Drone falling.' : ''} ${empDescription ? `EMP disabled: ${empDescription}, ${Math.ceil(empStatus!.remainingTurns)} turns remaining. ` : ''}Cover: ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'building' && !alienFormation(scenery,o.kind)).length} buildings, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'rubble').length} rubble piles, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'house' && !alienFormation(scenery,o.kind)).length} houses, ${(state.obstacles ?? []).filter(o => o.hp > 0 && o.kind === 'wreckage').length} wreckage pieces. Use the angle and power controls to aim.`} onLayout={event => setWidth(event.nativeEvent.layout.width)} onStartShouldSetResponder={() => !!onGuidance || canAim || panMode} onMoveShouldSetResponder={() => !!onGuidance || canAim || panMode} onResponderGrant={startGesture} onResponderMove={moveGesture} onResponderRelease={finishGesture} onResponderTerminate={clearGesture} style={[styles.board, { aspectRatio: 1000 / 560, borderRadius: retro ? 0 : 14, backgroundColor: digital ? '#0c1719' : retro ? '#00002a' : neon ? arcade.sky : scenery === 'sunset' ? '#472944' : '#112b45' }]}>
     <View pointerEvents="none" style={[StyleSheet.absoluteFillObject, { overflow: 'hidden', borderRadius: retro ? 0 : 14 }]}><View pointerEvents="none" style={{ position: 'absolute', width, height: 560 * scale, left: -camera.x * scale, top: -camera.y * scale }}>
     <View style={{position:'absolute',left:-250*scale,top:-140*scale,width:1500*scale,height:840*scale,backgroundColor:digital?'#0c1719':retro?'#00002a':neon?arcade.sky:'#112b45'}}/>
     {backdropUrl ? <Image source={{uri:backdropUrl}} resizeMode="cover" style={{position:'absolute',left:-250*scale,top:(-140-840*(digital?0:.36))*scale,width:1500*scale,height:840*scale,opacity:retro||realistic||neon||digital?1:.85}}/> : null}
@@ -281,24 +292,10 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
             return <View key={tank.id} style={{ position: 'absolute', left: tank.x * scale - 20, top: tank.y * scale - 17, width: 40, alignItems: 'center' }}>
         {i === state.current && tank.hp > 0 ? <Text style={{ color, fontSize: 11, position: 'absolute', top: -33 }}>▼</Text> : null}
         <View style={{ width: 35, height: 4, backgroundColor: '#101c30', position: 'absolute', top: -14 }}><View style={{ width: `${Math.max(0, Math.min(100, tank.hp / ARTILLERY_START_HEALTH * 100))}%`, height: 4, backgroundColor: tank.hp > ARTILLERY_START_HEALTH * 0.3 ? color : '#ff737e' }}/></View>
-        {digital ? <View style={{width:46,height:24,marginTop:-4}}>
-          <View style={{position:'absolute',left:0,top:14,width:46,height:10,backgroundColor:'#141e20',borderWidth:1,borderColor:'#738278',borderRadius:3}}>
-            {[-16,-8,0,8,16].map(x=><View key={x} style={{position:'absolute',left:19+x,top:1,width:6,height:6,borderRadius:3,backgroundColor:'#68766a',borderWidth:1,borderColor:'#263431'}}/>)}
-          </View>
-          <View style={{position:'absolute',left:2,top:9,width:42,height:9,backgroundColor:'#627058',borderColor:'#9aa99a',borderWidth:1,borderTopLeftRadius:7,borderTopRightRadius:7,overflow:'hidden'}}>
-            <View style={{position:'absolute',left:3,top:-1,width:13,height:12,backgroundColor:'#303f35',transform:[{rotate:'-28deg'}]}}/>
-            <View style={{position:'absolute',right:6,top:-3,width:10,height:13,backgroundColor:'#8b9270',transform:[{rotate:'35deg'}]}}/>
-            <View style={{position:'absolute',left:1,bottom:0,width:7,height:2,backgroundColor:color}}/><View style={{position:'absolute',right:1,bottom:0,width:7,height:2,backgroundColor:color}}/>
-          </View>
-          <View style={{position:'absolute',left:22,top:5,width:29,height:5,backgroundColor:'#9aa58c',borderWidth:1,borderColor:'#172929',transformOrigin:'left center',transform:[{rotate:`${-rotation}deg`}]}}><View style={{position:'absolute',right:-1,top:-2,width:5,height:7,backgroundColor:'#2a3e3c'}}/></View>
-          <View style={{position:'absolute',left:12,top:0,width:23,height:12,backgroundColor:'#536650',borderWidth:1,borderColor:'#9aa99a',borderTopLeftRadius:4,borderTopRightRadius:3,overflow:'hidden'}}><View style={{position:'absolute',left:0,top:-2,width:10,height:15,backgroundColor:'#879078',transform:[{rotate:'-30deg'}]}}/><View style={{position:'absolute',right:2,top:2,width:4,height:2,backgroundColor:'#8bd6d0'}}/><Text style={{position:'absolute',left:7,top:3,width:7,height:7,fontSize:6,lineHeight:7,textAlign:'center',color:'#13272b',backgroundColor:color,fontWeight:'800'}}>{i+1}</Text></View>
-          <View style={{position:'absolute',left:14,top:-9,width:1,height:10,backgroundColor:'#99b2a3',transform:[{rotate:'-9deg'}]}}/>
-          {i===state.current?<><View style={{position:'absolute',left:-4,top:7,width:9,height:20,borderLeftWidth:1,borderBottomWidth:1,borderColor:color}}/><View style={{position:'absolute',right:-4,top:7,width:9,height:20,borderRightWidth:1,borderBottomWidth:1,borderColor:color}}/></>:null}
-        </View> : <>
-        <View style={{ width: 21, height: 4, position: 'absolute', top: 2, left: 17, backgroundColor: color, transformOrigin: 'left center', transform: [{ rotate: `${-rotation}deg` }] }}/>
-        <View style={{ width: 26, height: 11, borderTopLeftRadius: retro ? 0 : 9, borderTopRightRadius: retro ? 0 : 9, backgroundColor: color, borderColor: '#eaffff', borderWidth: neon ? 1 : 0, alignItems: 'center' }}><Text style={{ fontSize: 8, color: '#102131', fontWeight: '800' }}>{i + 1}</Text></View>
-        <View style={{ width: 35, height: 9, borderRadius: retro ? 0 : 5, backgroundColor: '#101c30', borderColor: color, borderWidth: neon ? 2 : 1 }}/>
-        </>}
+        <View style={{ width: 64, height: 24, marginTop: -4, alignItems: 'center' }}>
+          <View style={{ position: 'absolute', top: -12 }}><TankAppearanceVisual appearance={tank.appearance} color={color} styleMode={styleMode} angle={rotation}/></View>
+          <Text style={{ position: 'absolute', top: 9, fontSize: 7, color: '#102238', backgroundColor: color, fontWeight: '800' }}>{i + 1}</Text>
+        </View>
         <Text numberOfLines={1} style={{ color: '#e6f2ff', backgroundColor: '#071225bb', fontSize: 9, width: width < 600 ? 32 : 85, textAlign: 'center', marginTop: 3 }}>{width < 600 ? initials : tank.name}</Text>
         {state.teamMode && width >= 600 ? <Text style={{ color, fontSize: 9, fontWeight: '700' }}>TEAM {(tank.team ?? i % 2) + 1}</Text> : null}
       </View>;
@@ -321,7 +318,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
       const a = Math.atan2(d.y-m.y,d.x-m.x)*180/Math.PI;
       return <View style={{position:'absolute',left:m.x*scale-65*scale,top:m.y*scale-6*scale,width:75*scale,height:12*scale,transformOrigin:`${65*scale}px ${6*scale}px`,transform:[{rotate:`${a}deg`}]}}>
         <View style={{position:'absolute',left:0,top:5*scale,width:55*scale,height:2*scale,backgroundColor:'#ffce83',opacity:.6}}/>
-        <View style={{position:'absolute',left:53*scale,top:2*scale,width:6*scale,height:8*scale,backgroundColor:'#8297a4'}}/>
+        <MissileFlame styleMode={styleMode} left={31*scale} top={1.5*scale} length={25*scale} width={9*scale}/><View style={{position:'absolute',left:53*scale,top:2*scale,width:6*scale,height:8*scale,backgroundColor:'#8297a4'}}/>
         <View style={{position:'absolute',left:56*scale,top:3*scale,width:19*scale,height:6*scale,borderRadius:retro?0:4*scale,backgroundColor:'#e6eef2',borderWidth:1,borderColor:'#283c4b'}}/>
       </View>;
     })() : null}
@@ -340,6 +337,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     </View> : null}
 
     {moon ? <><Text pointerEvents="none" style={{position:'absolute',top:40*scale,left:0,width,fontSize:Math.min(24,viewportWidth/18),fontWeight:'900',textAlign:'center',color:'#fff1ac',textShadowColor:'#101827',textShadowRadius:3}}>SHOOTING THE MOON</Text>{moon.falling?<View pointerEvents="none" style={{position:'absolute',left:(moon.x-32)*scale,top:(moon.y-32)*scale,width:64*scale,height:64*scale,borderRadius:retro?0:32*scale,backgroundColor:'#d7d8e5',borderColor:'#7d819b',borderWidth:2}}>{[[-10,-12,8],[12,4,10],[-9,15,5],[10,-18,4]].map(([x,y,r],i)=><View key={i} style={{position:'absolute',left:(32+x-r)*scale,top:(32+y-r)*scale,width:r*2*scale,height:r*2*scale,borderRadius:retro?0:r*scale,backgroundColor:'#979bb4'}}/>)}</View>:null}</> : null}
+    {airstrikeWarningFrame(shot,progress).map((mark,i)=><View key={`warning${i}`} testID="airstrike-ground-warning" accessibilityLabel="Incoming airstrike impact" pointerEvents="none" style={{position:'absolute',left:(mark.x-mark.radius)*scale,top:(mark.y-7)*scale,width:mark.radius*2*scale,height:14*scale,borderWidth:2,borderColor:missileFlamePalette(styleMode).inner,backgroundColor:'#cf783322',borderRadius:retro?0:mark.radius*scale}}/>)}
     {shot && progress < impactStart && !(hasBurrow && progress >= 0.42) ? (() => {
       const paths = shot.paths?.length ? shot.paths : [shot.path], length = Math.max(...paths.map(path => path.length));
       const at = weapon === 'bunker' ? bunkerIndex : Math.floor(Math.min(1, progress / flightEnd) * (length - 1));
@@ -356,7 +354,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
             <Text style={{ position: 'absolute', top: -21, left: -12, width: 32, textAlign: 'center', fontSize: 10, lineHeight: 13, fontWeight: '700', backgroundColor: '#15221ce6', color: '#f6e8b4' }}>{remaining}s</Text>
           </View>;
         }
-        return <View key={`projectile${i}`} style={{ position: 'absolute', left: head.x * scale - (missile ? 7 : 3), top: head.y * scale - 3, width: missile ? 14 : projectileSize, height: 6, borderRadius: retro ? 0 : 3, backgroundColor: effectColor, borderWidth: missile ? 1 : 0, borderColor: '#edf4e8', transform: [{ rotate: `${Math.atan2(head.y - previous.y, head.x - previous.x) * 180 / Math.PI}deg` }] }}>{missile ? <View style={{ position: 'absolute', left: -4, top: 1, width: 4, height: 2, backgroundColor: '#ffd49b' }}/> : null}</View>;
+        return <View key={`projectile${i}`} style={{ position: 'absolute', left: head.x * scale - (missile ? 7 : 3), top: head.y * scale - 3, width: missile ? 14 : projectileSize, height: 6, borderRadius: retro ? 0 : 3, backgroundColor: effectColor, borderWidth: missile ? 1 : 0, borderColor: '#edf4e8', transform: [{ rotate: `${missileHeading(path,index) * 180 / Math.PI}deg` }] }}>{missile ? <MissileFlame styleMode={styleMode} left={-20} top={-1} length={20} width={8}/> : null}</View>;
       });
     })() : null}
     {shot?.weapon === 'shellshock' && shot.splitPoint && shot.splitIndex !== undefined && progress < impactStart && Math.abs(Math.floor(Math.min(1, progress / flightEnd) * (Math.max(...(shot.paths ?? [shot.path]).map(path => path.length)) - 1)) - shot.splitIndex - 4) <= 4 ? <View style={{ position: 'absolute', left: shot.splitPoint.x * scale - 7, top: shot.splitPoint.y * scale - 7, width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: effectColor }}/> : null}
@@ -415,7 +413,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     </View>
     </View>
     <LaunchCountdown weapon='hellfire' count={selectedWeapon==='hellfire'?countdown:undefined} x={originalState.tanks[originalState.current].x} y={originalState.tanks[originalState.current].y-43} bounds={{x:camera.x,y:camera.y,width:1000/camera.zoom,height:560/camera.zoom}}/>
-    <GuidedMissileOverlay guided={guided} bounds={{x:camera.x,y:camera.y,width:1000/camera.zoom,height:560/camera.zoom}} retro={retro}/>
+    <GuidedMissileOverlay guided={guided} bounds={{x:camera.x,y:camera.y,width:1000/camera.zoom,height:560/camera.zoom}} retro={retro} styleMode={styleMode} reducedMotion={reducedMotion}/>
     <OffscreenProjectiles bounds={{x:camera.x,y:camera.y,width:1000/camera.zoom,height:560/camera.zoom}} points={guided?.phase==='flight'?[{id:'guided-live',x:guided.x,y:guided.y,label:'Guided Missile',color:'#91efff'}]:shotIndicatorPoints(fullShot,fullProgress)}/>
     <View style={{ position: 'absolute', left: viewControlsOffset?.left ?? 8, top: viewControlsOffset?.top ?? 8, flexDirection: 'row', gap: 3, alignItems: 'center', zIndex: 5 }}>
       <Pressable accessibilityRole="button" accessibilityLabel="Zoom out" disabled={camera.zoom <= OVERVIEW_ZOOM + 1e-8} onPress={() => changeZoom(-CAMERA_STEP)} style={[styles.viewControl, { opacity: camera.zoom <= OVERVIEW_ZOOM + 1e-8 ? 0.45 : 1 }]}><Text style={styles.viewControlText}>−</Text></Pressable>

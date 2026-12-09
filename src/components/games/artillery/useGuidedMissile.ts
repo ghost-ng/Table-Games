@@ -1,7 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {advanceArtilleryGuidedFlight,launchArtilleryGuidedFlight,reactToArtilleryGuidedFlight,hasArtilleryWeapon,type ArtilleryAim,type ArtilleryState} from '../../../engines/artillery';
 import {GUIDED_STEP,type GuidedFlight,type GuidedPoint} from '../../../engines/artillery-guided';
-export type GuidedVisual={interceptor?:GuidedPoint;interceptProgress?:number;x:number;y:number;heading:number;phase:'ready'|'countdown'|'flight';countdown?:number;trail?:GuidedPoint[]};
+export type GuidedVisual={interceptorWarning?:boolean;interceptor?:GuidedPoint;interceptProgress?:number;x:number;y:number;heading:number;phase:'ready'|'countdown'|'flight';countdown?:number;trail?:GuidedPoint[]};
 type Options={state:ArtilleryState|null;selected:boolean;paused:boolean;getState:()=>ArtilleryState|null;onStart:()=>void;onCancel:()=>void;onState:(state:ArtilleryState)=>void;onFinish:(aim:ArtilleryAim)=>void;onCue:(cue:'countdown'|'launch'|'fire')=>void};
 export function useGuidedMissile(options:Options){
  const refs=useRef(options);refs.current=options;
@@ -32,7 +32,7 @@ export function useGuidedMissile(options:Options){
      while(accumulator>=GUIDED_STEP&&!flight.done){battlefield=reactToArtilleryGuidedFlight(battlefield,flight);flight=advanceArtilleryGuidedFlight(battlefield,flight,target.current??{x:flight.x,y:-1400});accumulator-=GUIDED_STEP;}
      if(battlefield!==current)refs.current.onState(battlefield);
      if(flight.intercepted){interceptElapsed+=dt;inFlight.current=false;}
-     setVisual({x:flight.x,y:flight.y,heading:flight.heading,phase:'flight',interceptor:flight.interceptor,interceptProgress:flight.intercepted?Math.min(1,interceptElapsed/.65):undefined,trail:flight.path.slice(-50).filter((_,i)=>i%4===0)});
+     setVisual({x:flight.x,y:flight.y,heading:flight.heading,phase:'flight',interceptorWarning:flight.defenseTankId!==undefined&&!flight.interceptorLaunched,interceptor:flight.interceptor,interceptProgress:flight.intercepted?Math.min(1,interceptElapsed/.65):undefined,trail:flight.path.slice(-50).filter((_,i)=>i%4===0)});
      if(flight.done&&(!flight.intercepted||interceptElapsed>=.65)){running.current=false;inFlight.current=false;frame.current=undefined;setVisual(undefined);refs.current.onFinish({weapon:'guided',angle:90,power:50,target:target.current??{x:origin.x,y:0},guidedTargets:flight.targets});return;}
     }
    }

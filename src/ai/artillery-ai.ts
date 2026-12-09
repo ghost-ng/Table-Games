@@ -7,8 +7,8 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
   if (state.phase !== 'aim' || !actor || actor.hp <= 0) throw new Error('No active tank to aim.');
   // Concealed enemy Air Defense must not influence shot selection.
   const visibleState={...state,tanks:state.tanks.map(tank=>({...tank,airDefenseTurns:0}))};
-  const score = (aim: ArtilleryAim) => {
-    const { state: outcome, shot } = fireArtilleryShot(visibleState, aim);
+  const scoreOutcome = (aim: ArtilleryAim, evaluationState = visibleState) => {
+    const { state: outcome, shot } = fireArtilleryShot(evaluationState, aim);
     if (!shot.explosions.length) return -10000;
     let value = 0, closest = Infinity;
     for (let i = 0; i < state.tanks.length; i++) {
@@ -45,6 +45,19 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
     }
     const ammunitionCost = aim.weapon === 'shell' ? 0 : state.rules.practice ? 7 : actor.ammo[aim.weapon] <= 1 ? 22 : 10;
     return value * 10 - closest * .1 - ammunitionCost;
+  };
+  const score = (aim: ArtilleryAim) => {
+    if (aim.weapon !== 'airstrike') return scoreOutcome(aim);
+    // Random scatter is unknown to every player. Average hypothetical strikes
+    // against visible cover, shields and tanks instead of inspecting this turn's roll.
+    // Cancel the round/turn seed offsets so these samples never depend on hidden RNG.
+    const samples = 24;
+    let total = 0;
+    for (let sample = 0; sample < samples; sample++) {
+      const seed = (sample + 1) * 104729 - state.round * 997 - state.turn * 7919;
+      total += scoreOutcome(aim, { ...visibleState, scene: { ...visibleState.scene, seed } });
+    }
+    return total / samples;
   };
   let best: ArtilleryAim = { angle: actor.x < 500 ? 45 : 135, power: 50, weapon: 'shell' };
   let bestScore = -Infinity;
@@ -134,7 +147,7 @@ export function chooseArtilleryMove(state: ArtilleryState): -1 | 1 | null {
  * Enemy concealed defense state is deliberately not consulted when planning shots. */
 export function shouldActivateArtilleryAirDefense(state: ArtilleryState): boolean {
   const actor = state.tanks[state.current];
-  if (state.phase !== 'aim' || state.matchOver || !actor || actor.hp <= 0 || actor.airDefenseTurns > 0 || (!state.rules.practice && actor.airDefenseCharges <= 0)) return false;
+  if (state.phase !== 'aim' || state.matchOver || !actor || actor.hp <= 0 || (actor.airDefenseTurns > 0 && actor.airDefenseAmmo > 0) || (!state.rules.practice && actor.airDefenseCharges <= 0)) return false;
   return state.tanks.some(tank => tank.hp > 0 && tank.id !== actor.id && (!state.teamMode || tank.team !== actor.team) && tank.empTurns === 0 && (state.rules.practice || tank.ammo.hellfire > 0 || tank.ammo.guided > 0));
 }
 

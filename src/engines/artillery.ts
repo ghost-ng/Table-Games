@@ -1,3 +1,4 @@
+import type { TankAppearanceId } from '../utils/artillery-tank-appearance';
 import { materialForObstacle, MATERIAL_PROFILES, createStructureSupports, damageStructureSupports, type ArtilleryMaterial, type StructureSupport } from './artillery-materials';
 import {createGuidedFlight,stepGuidedFlight,GUIDED_STEP,GUIDED_MAX_STEPS,type GuidedFlight} from './artillery-guided';
 import { obstacleContains, obstacleOutline, obstacleSegmentContact, type ArtilleryObstacleKind } from './artillery-obstacles';
@@ -8,18 +9,22 @@ export const ARTILLERY_START_HEALTH = 150;
 export const TERRAIN_SAMPLES = 201;
 export const ARTILLERY_DRONE_PASS_SECONDS = 8;
 export const ARTILLERY_AIR_DEFENSE_INTERCEPT_MS = 2400;
+export const ARTILLERY_AIR_DEFENSE_RADIUS = 240;
+export const ARTILLERY_AIR_DEFENSE_WARNING_MS = 450;
+export const ARTILLERY_GUIDED_INTERCEPT_MS = 3200;
 export const ARTILLERY_MIN_OBSTACLES = 6;
 export const ARTILLERY_MAX_OBSTACLES = 16;
 export type ArtilleryWeapon = 'guided' | 'grenade' | 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire';
 export interface ArtilleryPoint { x: number; y: number }
 export interface ArtilleryAim { guidedTargets?: ArtilleryPoint[]; angle: number; power: number; weapon: ArtilleryWeapon; target?: ArtilleryPoint; droneOrigin?: ArtilleryPoint }
 export interface ArtilleryTank extends ArtilleryPoint {
+  appearance?: TankAppearanceId;
   id: number; team: number; name: string; human: boolean; fuel: number; hp: number; shield: number;
-  crabWalkArmed: boolean; crabWalkCharges: number; shieldCharges: number; shieldTurns: number; airDefenseTurns: number; airDefenseCharges: number; empTurns: number; ammo: Record<Exclude<ArtilleryWeapon, 'shell'>, number>; wins: number;
+  crabWalkArmed: boolean; crabWalkCharges: number; shieldCharges: number; shieldTurns: number; airDefenseTurns: number; airDefenseCharges: number; airDefenseAmmo: number; empTurns: number; ammo: Record<Exclude<ArtilleryWeapon, 'shell'>, number>; wins: number;
 }
-export interface ArtillerySceneOptions { seed: number; hillHeight: number; roughness: number; obstacles: number; wind: number }
+export interface ArtillerySceneOptions { seed: number; hillHeight: number; roughness: number; obstacles: number; trees: number; alienFormations?: boolean; wind: number }
 export interface ArtilleryObstacle { material?: ArtilleryMaterial; supports?: StructureSupport[]; shedLevel?: number; kind: ArtilleryObstacleKind; houseStyle?: number; id: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number }
-export const DEFAULT_ARTILLERY_SCENE: Readonly<ArtillerySceneOptions> = Object.freeze({ seed: 1, hillHeight: 70, roughness: 45, obstacles: ARTILLERY_MIN_OBSTACLES, wind: 15 });
+export const DEFAULT_ARTILLERY_SCENE: Readonly<ArtillerySceneOptions> = Object.freeze({ seed: 1, hillHeight: 70, roughness: 45, obstacles: ARTILLERY_MIN_OBSTACLES, trees: 2, alienFormations: false, wind: 15 });
 export interface ArtilleryEMPTiming { now?: number; empWindowStartsAt?: number }
 export const ARTILLERY_EMP_WINDOW_MS = 25000;
 export interface ArtilleryRules { practice: boolean; bestOf: 0 | 3 | 5 | 7; turnSeconds: 0 | 15 | 30 | 60 }
@@ -37,6 +42,7 @@ export interface ArtilleryState {
 }
 export interface ArtilleryEvasion { tankId: number; from: ArtilleryPoint; to: ArtilleryPoint; pathIndex: number; triggerIndex: number; triggerProgress: number }
 export interface ArtilleryShot {
+  airDefenseTankId?: number;
   collapses?: number[];
   moon?: ArtilleryPoint;
   evasions?: ArtilleryEvasion[];
@@ -91,13 +97,15 @@ export function settleArtilleryObstacle(obstacle: ArtilleryObstacle, terrain: nu
 }
 export function normalizeArtilleryScene(input: Partial<ArtillerySceneOptions> = {}): ArtillerySceneOptions {
   const scene = { ...DEFAULT_ARTILLERY_SCENE };
-  for (const key of ['seed', 'hillHeight', 'roughness', 'obstacles', 'wind'] as const) {
+  for (const key of ['seed', 'hillHeight', 'roughness', 'obstacles', 'trees', 'wind'] as const) {
     const value = input[key] ?? scene[key];
     if (!Number.isFinite(value)) throw new Error('Scene settings must be finite numbers.');
-    const max = key === 'seed' ? 999999 : key === 'obstacles' ? ARTILLERY_MAX_OBSTACLES : key === 'wind' ? 30 : 100;
+    const max = key === 'seed' ? 999999 : key === 'obstacles' ? ARTILLERY_MAX_OBSTACLES : key === 'trees' ? scene.obstacles : key === 'wind' ? 30 : 100;
     scene[key] = clamp(value, key === 'seed' ? 1 : 0, max);
-    if (key === 'seed' || key === 'obstacles') scene[key] = Math.round(scene[key]);
+    if (key === 'seed' || key === 'obstacles' || key === 'trees') scene[key] = Math.round(scene[key]);
   }
+  if(input.alienFormations!==undefined && typeof input.alienFormations!=='boolean') throw new Error('Alien formations must be a boolean.');
+  scene.alienFormations=input.alienFormations??false;
   return scene;
 }
 export function artillerySeededRandom(seed: number): () => number {
@@ -148,9 +156,9 @@ export function createArtilleryGame(options: ArtilleryOptions): ArtilleryState {
   let botNameIndex = 0;
   const tanks = Array.from({ length: players }, (_, id): ArtilleryTank => {
     const x = positions[id];
-    return { id, team: teams[id], name: names[id]?.trim() || (id < humanCount ? `Player ${id + 1}` : botNames[botNameIndex++]), human: id < humanCount, fuel: 100, x, y: terrainHeight(terrain, x) - 9, hp: ARTILLERY_START_HEALTH, shield: 0, crabWalkArmed: false, crabWalkCharges: 1, shieldCharges: 1, shieldTurns: 0, airDefenseTurns: 0, airDefenseCharges: 1, empTurns: 0, ammo: { guided: 2, grenade: 3, burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 }, wins: 0 };
+    return { id, team: teams[id], name: names[id]?.trim() || (id < humanCount ? `Player ${id + 1}` : botNames[botNameIndex++]), human: id < humanCount, fuel: 100, x, y: terrainHeight(terrain, x) - 9, hp: ARTILLERY_START_HEALTH, shield: 0, crabWalkArmed: false, crabWalkCharges: 1, shieldCharges: 1, shieldTurns: 0, airDefenseTurns: 0, airDefenseCharges: 1, airDefenseAmmo: 0, empTurns: 0, ammo: { guided: 2, grenade: 3, burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 }, wins: 0 };
   });
-  const kinds: Exclude<ArtilleryObstacleKind, 'rubble' | 'wreckage'>[] = ['tree', 'mountain', 'building', 'boulder', 'rock', 'house', 'bridge', 'tower'];
+  const kinds: Exclude<ArtilleryObstacleKind, 'rubble' | 'wreckage'>[] = scene.alienFormations?['tree','mountain','boulder','rock']:['tree', 'mountain', 'building', 'boulder', 'rock', 'house', 'bridge', 'tower'];
   for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(sceneRandom() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
   const dimensions: Record<Exclude<ArtilleryObstacleKind, 'rubble' | 'wreckage'>, [number, number]> = {
     bridge: [65, 70], tower: [48, 120], house: [34, 40], boulder: [54, 45], rock: [40, 60], tree: [50, 80], mountain: [65, 68], building: [50, 120],
@@ -158,7 +166,8 @@ export function createArtilleryGame(options: ArtilleryOptions): ArtilleryState {
   const sizeClasses = [0, 1, 2];
   for (let i = sizeClasses.length - 1; i > 0; i--) { const j = Math.floor(sceneRandom() * (i + 1)); [sizeClasses[i], sizeClasses[j]] = [sizeClasses[j], sizeClasses[i]]; }
   const specs = Array.from({ length: scene.obstacles }, (_, id) => {
-    const kind = kinds[id % kinds.length], [baseWidth, baseHeight] = dimensions[kind];
+    const nonTrees=kinds.filter(kind=>kind!=='tree');
+    const kind: Exclude<ArtilleryObstacleKind, 'rubble' | 'wreckage'> = id<scene.trees?'tree':nonTrees[(id-scene.trees) % nonTrees.length], [baseWidth, baseHeight] = dimensions[kind];
     const sizeClass = sizeClasses[id % sizeClasses.length];
     const factor = sizeClass === 0 ? 0.45 + sceneRandom() * 0.25 : sizeClass === 1 ? 0.85 + sceneRandom() * 0.25 : 1.3 + sceneRandom() * 0.3;
     const width = Math.max(18, Math.round(baseWidth * factor * (0.95 + sceneRandom() * 0.1)));
@@ -221,7 +230,7 @@ function validate(state: ArtilleryState, aim?: ArtilleryAim, revision?: number):
   if (!Number.isFinite(state.movementUsed) || state.movementUsed < 0 || state.movementUsed > ARTILLERY_MAX_MOVEMENT || state.baselineTerrain.length !== TERRAIN_SAMPLES || state.baselineTerrain.some(v => !Number.isFinite(v)) || !Number.isInteger(state.windTurns) || state.windTurns < 0 || ![2,3,4].includes(state.windHoldTurns) || state.windTurns >= state.windHoldTurns || !Number.isFinite(state.wind) || !Number.isInteger(state.windTick) || state.windTick < 0 || !Number.isFinite(state.scene.wind) || state.scene.wind < 0 || state.scene.wind > 30 || state.terrain.length !== TERRAIN_SAMPLES || state.terrain.some(v => !Number.isFinite(v)) || state.tanks.some(t => ![t.x,t.y,t.fuel,t.hp,t.shield,t.shieldCharges,...ARTILLERY_WEAPON_ORDER.filter(w => w !== 'shell').map(w => t.ammo[w as Exclude<ArtilleryWeapon, 'shell'>])].every(Number.isFinite)) || !state.tanks[state.current] || state.tanks[state.current].hp <= 0) throw new Error('Invalid battlefield.');
   if (state.tanks.some(tank => typeof tank.crabWalkArmed !== 'boolean' || !Number.isInteger(tank.crabWalkCharges) || tank.crabWalkCharges < 0 || tank.crabWalkCharges > 1)) throw new Error('Invalid Crab Walk state.');
   if (state.tanks.some(tank => !Number.isInteger(tank.shieldTurns) || tank.shieldTurns < 0 || tank.shieldTurns > 5)) throw new Error('Invalid shield turn count.');
-  if (state.tanks.some(tank => !Number.isInteger(tank.airDefenseTurns) || tank.airDefenseTurns < 0 || tank.airDefenseTurns > 4 || !Number.isInteger(tank.airDefenseCharges) || tank.airDefenseCharges < 0 || tank.airDefenseCharges > 1)) throw new Error('Invalid air defense state.');
+  if (state.tanks.some(tank => !Number.isInteger(tank.airDefenseTurns) || tank.airDefenseTurns < 0 || tank.airDefenseTurns > 4 || !Number.isInteger(tank.airDefenseCharges) || tank.airDefenseCharges < 0 || tank.airDefenseCharges > 1 || !Number.isInteger(tank.airDefenseAmmo) || tank.airDefenseAmmo < 0 || tank.airDefenseAmmo > 2)) throw new Error('Invalid air defense state.');
   if (state.tanks.some(tank => !Number.isInteger(tank.empTurns) || tank.empTurns < 0 || tank.empTurns > 2)) throw new Error('Invalid EMP turn count.');
   if(aim?.guidedTargets && (aim.weapon!=='guided'||aim.guidedTargets.length>GUIDED_MAX_STEPS||aim.guidedTargets.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)||p.x< -600||p.x>1600||p.y< -1400||p.y>700)))throw Error('Invalid guidance history.');
   if (aim?.weapon === 'hellfire' || aim?.weapon === 'guided') {
@@ -386,18 +395,29 @@ export function advanceArtilleryGuidedFlight(state:ArtilleryState,flight:GuidedF
   if(hit)return hit;
   const ground=terrainHeight(state.terrain,to.x);return to.y>=ground?{x:to.x,y:ground}:null;
  });
- if(!next.done && getArtilleryAirDefense(state)){
-  const progress=Math.min(1,next.steps*GUIDED_STEP*1000/ARTILLERY_AIR_DEFENSE_INTERCEPT_MS);
-  const fromX=state.tanks[state.current].x<500?1040:-40;
-  next.interceptor={x:fromX+(next.x-fromX)*progress,y:480+(next.y-480)*progress};
-  if(progress>=1){next.done=true;next.intercepted=true;}
+ const defender=flight.defenseTankId===undefined?getArtilleryAirDefense(state,next):state.tanks.find(t=>t.id===flight.defenseTankId);
+ if(defender && (!next.done || flight.defenseTankId!==undefined)){
+  next.defenseTankId=flight.defenseTankId??defender.id;
+  next.defenseDetectionStep=flight.defenseDetectionStep??next.steps;
+  const detectedMs=next.defenseDetectionStep*GUIDED_STEP*1000;
+  const elapsedMs=next.steps*GUIDED_STEP*1000;
+  const launchMs=detectedMs+ARTILLERY_AIR_DEFENSE_WARNING_MS;
+  const interceptMs=Math.max(ARTILLERY_GUIDED_INTERCEPT_MS,detectedMs+800);
+  next.defenseWarningMs=Math.max(0,launchMs-elapsedMs);
+  next.interceptorLaunched=flight.interceptorLaunched||elapsedMs>=launchMs;
+  if(next.interceptorLaunched){
+   const progress=clamp((elapsedMs-launchMs)/(interceptMs-launchMs),0,1);
+   next.interceptor={x:defender.x+(next.x-defender.x)*progress,y:defender.y+(next.y-defender.y)*progress};
+   if(!next.done && progress>=1){next.done=true;next.intercepted=true;}
+  }
  }
+
  return next;
 }
 function traceGuided(state:ArtilleryState,aim:ArtilleryAim):ArtilleryShot {
  let flight=launchArtilleryGuidedFlight(state);
  while(!flight.done)flight=advanceArtilleryGuidedFlight(state,flight,aim.guidedTargets?.[flight.steps]??aim.guidedTargets?.at(-1)??aim.target!);
- return {weapon:'guided',path:flight.path,paths:[flight.path],explosions:flight.impact?[{...flight.impact,radius:30}]:[],damage:[],message:flight.intercepted?'Air defense intercepted the guided missile.':flight.impact?'Guided missile impact!':'Guided missile ran out of fuel.'};
+ return {airDefenseTankId:flight.interceptorLaunched?flight.defenseTankId:undefined,weapon:'guided',path:flight.path,paths:[flight.path],explosions:flight.impact?[{...flight.impact,radius:30}]:[],damage:[],message:flight.intercepted?'Air defense intercepted the guided missile.':flight.impact?'Guided missile impact!':'Guided missile ran out of fuel.'};
 }
 /** One legal automatic dodge when a live guided missile enters a defender's detection radius. */
 export function reactToArtilleryGuidedFlight(state:ArtilleryState,flight:GuidedFlight):ArtilleryState {
@@ -605,14 +625,22 @@ export function activateArtilleryAirDefense(state: ArtilleryState, expectedRevis
   const actor=state.tanks[state.current];
   if(!state.rules.practice && actor.airDefenseCharges<=0) throw new Error('Air defense already used this round.');
   const next=clone(state),tank=next.tanks[next.current];
-  tank.airDefenseTurns=4; if(!next.rules.practice) tank.airDefenseCharges--; next.revision++;
+  tank.airDefenseTurns=4; tank.airDefenseAmmo=2; if(!next.rules.practice) tank.airDefenseCharges--; next.revision++;
   return next;
 }
-/** Check against the launch state: only living opponents can intercept the current actor. */
-export function getArtilleryAirDefense(state: ArtilleryState): ArtilleryTank | undefined {
+/** Available hostile battery; a threat point restricts coverage to its nearby owner or teammate. */
+export function getArtilleryAirDefense(state: ArtilleryState, threat?: ArtilleryPoint, kind: 'guided' | 'drone' = 'guided'): ArtilleryTank | undefined {
   const actor=state.tanks[state.current];
   if(!actor || actor.hp<=0 || state.phase!=='aim' || state.matchOver) return undefined;
-  return state.tanks.find(tank=>tank.hp>0 && tank.airDefenseTurns>0 && tank.id!==actor.id && (!state.teamMode || tank.team!==actor.team));
+  const distance=(tank:ArtilleryTank)=>threat?(kind==='drone'?Math.abs(tank.x-threat.x):Math.hypot(tank.x-threat.x,tank.y-threat.y)):0;
+  const protectedTank=threat?[...state.tanks].filter(t=>t.hp>0).sort((a,b)=>distance(a)-distance(b))[0]:undefined;
+  return state.tanks.find(tank=>tank.hp>0 && tank.airDefenseTurns>0 && tank.airDefenseAmmo>0 && tank.id!==actor.id && (!state.teamMode || tank.team!==actor.team) && (!threat || !!protectedTank && distance(protectedTank)<=ARTILLERY_AIR_DEFENSE_RADIUS && (protectedTank.id===tank.id || state.teamMode && protectedTank.team===tank.team && Math.hypot(protectedTank.x-tank.x,protectedTank.y-tank.y)<=ARTILLERY_AIR_DEFENSE_RADIUS)));
+}
+/** Reserve exactly one interceptor at launch, before the drone can release its missile. */
+export function consumeArtilleryAirDefenseShot(state:ArtilleryState,defenderId:number):ArtilleryState {
+ const defender=state.tanks.find(t=>t.id===defenderId);
+ if(!defender || defender.hp<=0 || defender.airDefenseTurns<=0 || defender.airDefenseAmmo<=0) throw new Error('No interceptor ammunition remains.');
+ const next=clone(state);next.tanks.find(t=>t.id===defenderId)!.airDefenseAmmo--;next.revision++;return next;
 }
 function completeDefenseTurn(state: ArtilleryState): void {
   state.tanks.forEach(tank=>{
@@ -624,15 +652,16 @@ function completeDefenseTurn(state: ArtilleryState): void {
   });
 }
 /** Apply the drone crash after the UI's interceptor flight, optionally cancelling an unreleased missile. */
-export function resolveArtilleryDroneInterception(state: ArtilleryState, origin: ArtilleryPoint, consumeHellfire=true, expectedRevision?: number): ArtilleryState {
+export function resolveArtilleryDroneInterception(state: ArtilleryState, origin: ArtilleryPoint, consumeHellfire=true, expectedRevision?: number, interceptorReserved=false): ArtilleryState {
   if(!Number.isFinite(origin.x)||!Number.isFinite(origin.y)) throw new Error('Drone position must be finite.');
   if(expectedRevision!==undefined && (!Number.isInteger(expectedRevision)||expectedRevision!==state.revision)) throw new Error('This turn has already changed.');
   if(consumeHellfire) {
     validate(state,undefined,expectedRevision);
     if(!hasArtilleryWeapon(state,'hellfire')) throw new Error('Hellfire is unavailable.');
-    if(!getArtilleryAirDefense(state)) throw new Error('No enemy air defense is active.');
+    if(!interceptorReserved && !getArtilleryAirDefense(state,origin,'drone')) throw new Error('No enemy air defense is active.');
   }
   let next=clone(state);
+  if(consumeHellfire && !interceptorReserved) next.tanks.find(t=>t.id===getArtilleryAirDefense(state,origin,'drone')!.id)!.airDefenseAmmo--;
   const obstacle: ArtilleryObstacle={id:Math.max(-1,...next.obstacles.map(o=>o.id))+1,kind:'wreckage',x:clamp(origin.x,15,ARTILLERY_WIDTH-15),y:0,width:30,height:14,hp:25,maxHp:25};
   next.obstacles.push(settleArtilleryObstacle(obstacle,next.terrain));
   if(consumeHellfire) {
@@ -749,6 +778,7 @@ export function fireArtilleryShot(state: ArtilleryState, aim: ArtilleryAim, expe
   if (!hasArtilleryWeapon(state, aim.weapon)) throw new Error('That weapon is unavailable or disabled by EMP.');
   const {shot,battlefield}=resolveCrabWalk(state,aim), next=clone(battlefield), actor=next.tanks[next.current];
   delete next.empWindow;
+  if(shot.airDefenseTankId!==undefined) next.tanks.find(t=>t.id===shot.airDefenseTankId)!.airDefenseAmmo--;
   const disabledIds = new Set<number>(), eliminations: string[] = [];
   if(shot.moon) next.moonFallen=true;
   const impactDamage=shot.moon?65:ARTILLERY_WEAPONS[aim.weapon].damage;
@@ -768,7 +798,8 @@ export function fireArtilleryShot(state: ArtilleryState, aim: ArtilleryAim, expe
   for (const explosion of shot.explosions) {
     const shockY = terrainHeight(state.terrain, explosion.x);
     for (const tank of next.tanks) {
-      const directHit = aim.weapon !== 'quake' && artilleryTankContact(tank, explosion, explosion, tank.id === actor.id ? aim.angle : undefined);
+      const missileShieldHit = ['guided','hellfire','airstrike'].includes(aim.weapon) && battlefield.tanks.find(t=>t.id===tank.id)!.shield>0 && explosion.y<=tank.y-8+1e-6 && Math.abs(Math.hypot(explosion.x-tank.x,explosion.y-(tank.y-8))-32)<1e-5;
+      const directHit = missileShieldHit || aim.weapon !== 'quake' && artilleryTankContact(tank, explosion, explosion, tank.id === actor.id ? aim.angle : undefined);
       const distance = directHit ? 0 : Math.hypot(tank.x - explosion.x, tank.y - ((aim.weapon === 'quake' && !shot.moon) ? shockY : explosion.y));
       const damage = (aim.weapon === 'quake' && !shot.moon) ? quakeDamage(distance) : Math.round(impactDamage * clamp(1 - Math.max(0, distance - 13) / explosion.radius, 0, 1));
       const beforeHP = tank.hp, beforeShield = tank.shield;
@@ -848,7 +879,7 @@ export function nextArtilleryRound(state: ArtilleryState, _rng?: () => number): 
   const next = createArtilleryGame({ players: state.tanks.length, humanCount: state.tanks.filter(t => t.human).length, names: state.tanks.map(t => t.name), rules: state.rules, teamMode: state.teamMode, teams: state.tanks.map(t => t.team), scene: { ...state.scene, seed: (state.scene.seed + 7918) % 999999 + 1 } });
   next.moonFallen = state.moonFallen; // Match-wide: only a new game resets the Easter egg.
   next.round = state.round + 1; next.windHoldTurns = windHoldFor(next.scene.seed, next.round, 0); next.revision = state.revision + 1; next.current = turnOrder(next)[(next.round - 1) % next.tanks.length];
-  next.tanks.forEach((tank, i) => { tank.wins = state.tanks[i].wins; tank.human = state.tanks[i].human; });
+  next.tanks.forEach((tank, i) => { tank.appearance = state.tanks[i].appearance; tank.wins = state.tanks[i].wins; tank.human = state.tanks[i].human; });
   return next;
 }
 export const fire = fireArtilleryShot;

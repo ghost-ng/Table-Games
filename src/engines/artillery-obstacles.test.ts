@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { obstacleOutline, obstacleContains, type ArtilleryObstacleKind } from './artillery-obstacles';
-import { createArtilleryGame, ARTILLERY_MAX_OBSTACLES, traceShot, settleArtilleryObstacle } from './artillery';
+import { createArtilleryGame, ARTILLERY_MAX_OBSTACLES, traceShot, settleArtilleryObstacle, nextArtilleryRound } from './artillery';
 const kinds: ArtilleryObstacleKind[] = ['tree', 'mountain', 'building', 'boulder', 'rock', 'house'];
 
 test('each kind has its own bounded silhouette and collision excludes empty top corners', () => {
@@ -30,7 +30,7 @@ test('legacy geometry falls back to rock and invalid geometry cannot collide', (
 test('seeded mixed cover includes every kind, stays separated and fills requested slots across layouts', () => {
 
   for (let seed = 1; seed <= 200; seed++) for (const players of [2,3,4]) for (const teamMode of [false,true]) {
-    const state = createArtilleryGame({ players, teamMode, humanCount: 1, scene: { seed: seed * 997, obstacles: 6 } });
+    const state = createArtilleryGame({ players, teamMode, humanCount: 1, scene: { seed: seed * 997, obstacles: 6, trees: 1 } });
     assert.equal(state.obstacles.length, 6, `seed ${seed}, players ${players}, teamMode ${teamMode}`);
     assert.equal(new Set(state.obstacles.map(o => o.kind)).size, 6);
     for (const obstacle of state.obstacles) {
@@ -40,7 +40,7 @@ test('seeded mixed cover includes every kind, stays separated and fills requeste
     }
   }
   for (let count = 0; count <= 6; count++) {
-    const options = { players: 4, humanCount: 1, scene: { seed: 4321, obstacles: count } };
+    const options = { players: 4, humanCount: 1, scene: { seed: 4321, obstacles: count, trees: 1 } };
     const state = createArtilleryGame(options);
     assert.equal(state.obstacles.length, count); assert.deepEqual(state, createArtilleryGame(options));
     assert.equal(new Set(state.obstacles.map(o => o.kind)).size, Math.min(count, 6));
@@ -109,12 +109,31 @@ test('seeded size classes produce visibly small and large cover in sparse and de
 test('seeded houses use all eight styles and remain much smaller than tall buildings', () => {
   const variants=new Set<number>(); let tallestBuilding=0;
   for(let seed=1;seed<=200;seed++) {
-    const state=createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:8}});
+    const state=createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:9}});
     const house=state.obstacles.find(o=>o.kind==='house')!; assert.ok(house);
     assert.ok(Number.isInteger(house.houseStyle)&&house.houseStyle!>=0&&house.houseStyle!<8); variants.add(house.houseStyle!);
     assert.ok(house.width>=18&&house.width<=46);assert.ok(house.height>=18&&house.height<=56);
     tallestBuilding=Math.max(tallestBuilding,...state.obstacles.filter(o=>o.kind==='building').map(o=>o.height));
-    assert.deepEqual(state,createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:8}}));
+    assert.deepEqual(state,createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:9}}));
   }
   assert.equal(variants.size,8);assert.ok(tallestBuilding>56*2);
 });
+
+ test('configured trees occupy existing obstacle slots and retain seeded size variation',()=>{
+ for(const trees of [0,2,6])for(const seed of [1,2,7,91]){
+ const state=createArtilleryGame({players:4,humanCount:1,scene:{seed,obstacles:6,trees}});
+ assert.equal(state.obstacles.length,6);assert.equal(state.obstacles.filter(o=>o.kind==='tree').length,trees);
+ }
+ const defaults=createArtilleryGame({players:2,humanCount:1,scene:{seed:1}});assert.equal(defaults.obstacles.filter(o=>o.kind==='tree').length,2);
+ const forest=createArtilleryGame({players:2,humanCount:1,scene:{seed:1,obstacles:6,trees:99}});assert.equal(forest.scene.trees,6);
+ assert.ok(new Set(forest.obstacles.map(o=>o.height)).size>1);forest.phase='over';const next=nextArtilleryRound(forest);assert.equal(next.scene.trees,6);assert.equal(next.obstacles.filter(o=>o.kind==='tree').length,6);
+ });
+
+ test('alien scenes replace built structures with natural formations and persist across rounds',()=>{
+ for(let seed=1;seed<=20;seed++){
+ const state=createArtilleryGame({players:4,humanCount:1,scene:{seed,obstacles:12,trees:3,alienFormations:true}});
+ assert.equal(state.obstacles.length,12);assert.equal(state.obstacles.filter(o=>o.kind==='tree').length,3);assert.ok(state.obstacles.every(o=>['tree','mountain','rock','boulder'].includes(o.kind)));
+ state.phase='over';const next=nextArtilleryRound(state);assert.equal(next.scene.alienFormations,true);assert.ok(next.obstacles.every(o=>['tree','mountain','rock','boulder'].includes(o.kind)));
+ const earth=createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:9}});assert.ok(earth.obstacles.some(o=>o.kind==='house'));assert.ok(earth.obstacles.some(o=>o.kind==='building'));
+ }
+ });

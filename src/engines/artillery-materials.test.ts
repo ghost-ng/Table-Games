@@ -60,7 +60,7 @@ test('damage cues progress deterministically and identify splinters, fractures, 
 test('generated eight-kind maps include bridges and towers with independent supports', async () => {
   const { createArtilleryGame } = await import('./artillery');
   for (let seed = 1; seed <= 25; seed++) {
-    const state = createArtilleryGame({ players: 2, humanCount: 1, scene: { seed, obstacles: 8 } });
+    const state = createArtilleryGame({ players: 2, humanCount: 1, scene: { seed, obstacles: 8, trees: 1 } });
     for (const kind of ['bridge', 'tower']) {
       const structure = state.obstacles.find(obstacle => obstacle.kind === kind)!;
       assert.ok(structure); assert.equal(structure.material, 'metal'); assert.equal(structure.supports?.length, 2);

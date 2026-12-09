@@ -52,9 +52,9 @@ test('EMP immunity lasts through the fifth shield turn and ends when it expires'
 
 test('cancelled drone turn expires shields once; post-release wreckage does not spend another turn',()=>{
  let state=activateShield(flat());state=skipArtilleryTurn(state);state=skipArtilleryTurn(state);state=skipArtilleryTurn(state);state=skipArtilleryTurn(state);
- state.tanks[1].airDefenseTurns=2;
- const cancelled=resolveArtilleryDroneInterception(state,{x:400,y:60});assert.equal(cancelled.tanks[0].shield,0);assert.equal(cancelled.tanks[0].shieldTurns,0);
- const armed=activateShield(flat()),crashed=resolveArtilleryDroneInterception(armed,{x:400,y:60},false);
+ state.tanks[1].airDefenseTurns=2;state.tanks[1].airDefenseAmmo=2;
+ const cancelled=resolveArtilleryDroneInterception(state,{x:900,y:60});assert.equal(cancelled.tanks[0].shield,0);assert.equal(cancelled.tanks[0].shieldTurns,0);
+ const armed=activateShield(flat()),crashed=resolveArtilleryDroneInterception(armed,{x:900,y:60},false);
  assert.equal(crashed.tanks[0].shieldTurns,5);assert.equal(crashed.tanks[0].shield,50);assert.equal(crashed.turn,armed.turn);
 });
 
@@ -118,3 +118,26 @@ test('asymmetric teams retain safe starting separation',()=>{
   for(let i=1;i<sorted.length;i++)assert.ok(sorted[i].x-sorted[i-1].x>=60);
  }
 });
+
+ test('direct guided and Hellfire shield impacts spend nominal energy and overflow into HP',async()=>{
+ const {traceShot,ARTILLERY_WEAPONS}=await import('./artillery');
+ for(const weapon of ['guided','hellfire'] as const)for(const shield of [50,20]){
+  const state=flat(),aim={angle:90,power:50,weapon,target:{x:650,y:365},droneOrigin:{x:300,y:60}};
+  const preview=traceShot(state,aim),point=preview.path.find((p,i)=>i>4&&p.x>180&&p.x<750&&p.y>80&&p.y<280);assert.ok(point,weapon);
+  const defender=state.tanks[1];defender.x=point.x;defender.y=point.y+40;defender.shield=shield;defender.shieldTurns=5;
+  const result=fireArtilleryShot(state,aim),hit=result.shot.explosions[0];assert.ok(hit);
+  assert.ok(Math.abs(Math.hypot(hit.x-defender.x,hit.y-(defender.y-8))-32)<1e-5);
+  assert.equal(result.state.tanks[1].shield,Math.max(0,shield-ARTILLERY_WEAPONS[weapon].damage-10),weapon);
+  assert.equal(result.state.tanks[1].hp,150-Math.max(0,ARTILLERY_WEAPONS[weapon].damage-shield)-Math.floor(Math.max(0,result.state.tanks[1].y-defender.y-20)*.6),weapon);
+ }
+ });
+
+ test('successive airstrike shield contacts retain nominal impact energy after shield depletion',async()=>{
+ const {traceShot,ARTILLERY_WEAPONS}=await import('./artillery');const state=flat();state.airstrike.unlocked=true;
+ const aim={angle:90,power:50,weapon:'airstrike' as const};let preview=traceShot(state,aim);while(Math.abs(preview.explosions[0].x-preview.explosions[3].x)>40){state.scene.seed++;preview=traceShot(state,aim);}const tank=state.tanks[1];tank.x=(preview.explosions[0].x+preview.explosions[3].x)/2;tank.shield=20;tank.shieldTurns=5;tank.hp=1000;
+ const result=fireArtilleryShot(state,aim);
+ const nominal=result.shot.explosions.reduce((sum,p)=>{const direct=p.y<=tank.y-8+1e-6&&Math.abs(Math.hypot(p.x-tank.x,p.y-(tank.y-8))-32)<1e-5;const distance=direct?0:Math.hypot(p.x-tank.x,p.y-tank.y);return sum+Math.round(ARTILLERY_WEAPONS.airstrike.damage*Math.max(0,Math.min(1,1-Math.max(0,distance-13)/p.radius)));},0);
+ assert.ok(result.shot.explosions.filter(p=>p.y<tank.y-8).length>=2);
+ const fall=Math.floor(Math.max(0,result.state.tanks[1].y-tank.y-20)*.6);
+ assert.equal(result.state.tanks[1].hp,1000-Math.max(0,nominal-20)-fall);assert.equal(result.state.tanks[1].shield,0);
+ });

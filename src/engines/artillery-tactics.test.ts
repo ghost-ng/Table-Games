@@ -57,7 +57,7 @@ test('wind holds for deterministic two-to-four completed normal turns and timeou
 });
 
 test('EMP completes a normal weather turn and the victim timeout completes another', () => {
-  const state = flat(); state.scene.wind = 30; state.wind = 0; state.windTurns = state.windHoldTurns - 1; state.tanks[1].x = 140;
+  const state = flat(); state.scene.wind = 30; state.wind = 0; state.windTurns = state.windHoldTurns - 1; state.tanks[1].x = 120;
   const stunned = fireArtilleryShot(state, { angle: 90, power: 10, weapon: 'emp' }).state;
   assert.equal(stunned.windTick, 1); assert.equal(stunned.windTurns, 0); assert.equal(stunned.tanks[1].empTurns, 2);
   assert.equal(advanceArtilleryWind(stunned), stunned);

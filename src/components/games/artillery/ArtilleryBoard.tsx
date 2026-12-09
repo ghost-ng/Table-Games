@@ -1,4 +1,4 @@
-import { alienFormation, alienFormationDescription } from '../../../utils/artillery-alien-formations';
+import { alienFormation, alienFormationDescription, alienFormationSlice, alienFormationSeamSlice } from '../../../utils/artillery-alien-formations';
 import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
 import { MissileFlame } from './MissileFlame';
 import { TankAppearanceVisual } from './TankAppearanceVisual';
@@ -101,10 +101,9 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, digital, terr
         {!alien && tree && y < .76 && row % 9 < 2 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, backgroundColor: material.shade, opacity: .3 }}/> : null}
         {!alien && !tree && !building && row % 11 === 0 ? <View style={{ position: 'absolute', left: '12%', right: '16%', top: 0, height: Math.max(.5, scale), backgroundColor: material.light, opacity: .32 }}/> : null}
         {alien ? <>
-          <View style={{position:'absolute',left:(.48-y*.23-left)*width,top:0,bottom:0,width:width*(.12+y*.16),backgroundColor:alien.light,opacity:.75}}/>
-          <View style={{position:'absolute',left:(.62-y*.14-left)*width,top:0,bottom:0,width:width*.2,backgroundColor:alien.dark,opacity:.8}}/>
-          {[.24,.49,.74].map((x,i)=>{const bend=y<.44?-(y-.18)*.07/.26:y<.59?-.07+(y-.44)*.105/.15:.035-(y-.59)*.055/.35;return y>.18&&y<.94?<View key={`vein${i}`} style={{position:'absolute',left:(x+bend-left)*width,width:Math.max(1,scale*1.4),top:0,bottom:0,backgroundColor:alien.seam}}/>:null;})}
-          {scenery==='gasgiant'&&[12,18,24,30,36].some(node=>Math.abs(row-node)<1.5)?<View style={{position:'absolute',left:((row%12<3?.3:.65)-left)*width,top:0,bottom:0,width:Math.max(2,scale*4),backgroundColor:alien.seam}}/>:null}
+          {alienFormationSlice(alien.form,y).map((span,i)=><View key={`facet${i}`} style={{position:'absolute',left:(span.left-left)*width,top:0,bottom:0,width:(span.right-span.left)*width,backgroundColor:alien[span.tone]}}/>)}
+          {alienFormationSeamSlice(alien.form,y).map((x,i)=><View key={`vein${i}`} style={{position:'absolute',left:(x-left)*width,width:Math.max(1,scale*(alien.form==='basalt'?2.2:1.2)),top:0,bottom:0,backgroundColor:alien.seam}}/>)}
+          {alien.form==='spire'&&row%7===3?<View style={{position:'absolute',left:(.33+(row%3)*.12-left)*width,width:Math.max(1,width*.035),top:0,bottom:0,backgroundColor:alien.dark}}/>:null}
         </> : null}
         {building && row % 12 === 0 ? <View style={{ position: 'absolute', left: 0, right: 0, top: 0, height: Math.max(.5, scale), backgroundColor: material.shade, opacity: .3 }}/> : null}
         {windows ? [.25, .6].map(x => <View key={x} style={{ position: 'absolute', left: (x - left) * width, width: width * .13, top: 0, bottom: 0, backgroundColor: material.window, opacity: neon ? .95 : .8 }}/>) : null}

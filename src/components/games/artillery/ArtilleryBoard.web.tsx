@@ -1,4 +1,4 @@
-import { alienFormation, alienFormationDescription } from '../../../utils/artillery-alien-formations';
+import { alienFormation, alienFormationDescription, alienFormationFacets, alienFormationSeams } from '../../../utils/artillery-alien-formations';
 import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
 import { tankAppearancePalette, tankAppearanceProfile } from '../../../utils/artillery-tank-appearance';
 import {LaunchCountdown} from './LaunchCountdown';
@@ -310,21 +310,17 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         stone.addColorStop(0, material.light); stone.addColorStop(0.45, material.stone); stone.addColorStop(1, material.dark);
         ctx.fillStyle = retro ? material.stone : stone; ctx.fillRect(0, 0, width, height);
         if (alien) {
-          // Mineral facets stay clipped to the exact collision silhouette, including spire roots.
+          // Distinct shard/monolith/column geometry remains inside the shared collision outline.
           ctx.fillStyle = alien.base; ctx.fillRect(0,0,width,height);
-          polygon([[.48,0],[.34,.48],[.12,1],[.48,1],[.62,.4]],alien.light);
-          polygon([[.48,0],[.62,.4],[.48,1],[1,1],[.83,.35]],alien.dark);
-          polygon([[.08,.38],[.38,.26],[.32,.69],[.08,.82]],alien.light+'99');
-          polygon([[.65,.22],[.93,.45],[.74,.78],[.58,.63]],alien.base);
-          ctx.lineWidth = retro ? 2 : 1.4; ctx.strokeStyle = alien.seam;
-          for (let vein=0;vein<3;vein++) {
-            const x=.24+vein*.25;
-            ctx.beginPath(); ctx.moveTo(width*x,height*.18); ctx.lineTo(width*(x-.07),height*.44); ctx.lineTo(width*(x+.035),height*.59); ctx.lineTo(width*(x-.02),height*.94); ctx.stroke();
-          }
-          // Gas-giant growths have steady luminous nodes; basalt has hot mineral seams.
-          if(scenery==='gasgiant') for(let node=0;node<5;node++) {
-            ctx.fillStyle=alien.seam; const x=width*(.3+(node%2)*.35), y=height*(.24+node*.13);
-            if(retro)ctx.fillRect(x-2,y-2,4,4);else{ctx.beginPath();ctx.arc(x,y,Math.max(1.5,width*.035),0,Math.PI*2);ctx.fill();}
+          alienFormationFacets(alien.form).forEach(facet=>polygon(facet.points,alien[facet.tone]));
+          ctx.lineWidth=retro?2:alien.form==='basalt'?2.2:1.2; ctx.strokeStyle=alien.seam;
+          alienFormationSeams(alien.form).forEach(points=>{
+            ctx.beginPath();points.forEach(([x,y],i)=>{if(i===0)ctx.moveTo(x*width,y*height);else ctx.lineTo(x*width,y*height);});ctx.stroke();
+          });
+          if(alien.form==='spire') {
+            // Small mineral pits distinguish weathered strata from straight crystal faces.
+            ctx.fillStyle=alien.dark;
+            for(let pit=0;pit<9;pit++){const x=width*(.3+grain(pit+120)*.45),y=height*(.2+grain(pit+160)*.7);ctx.fillRect(x,y,Math.max(1,width*.035),Math.max(1,height*.012));}
           }
         } else if (kind === 'tree') {
           ctx.fillStyle = material.bark; ctx.fillRect(0, 0, width, height);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ARTILLERY_WEAPON_ORDER, createArtilleryGame, fireArtilleryShot, hasArtilleryWeapon, nextArtilleryRound, terrainHeight, traceShot } from './artillery';
+import { ARTILLERY_WEAPONS, ARTILLERY_WEAPON_ORDER, createArtilleryGame, fireArtilleryShot, hasArtilleryWeapon, nextArtilleryRound, terrainHeight, traceShot } from './artillery';
 import { chooseArtilleryShot } from '../ai/artillery-ai';
 const flat = (practice=false) => { const state=createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,hillHeight:0,roughness:0,wind:0,obstacles:0}}); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
 const aim={angle:45,power:40,weapon:'grenade' as const};
@@ -10,7 +10,7 @@ test('grenade has a deterministic five-second fuse and 301 uniformly timed posit
  assert.equal(shot.fuseDurationMs,5000);assert.equal(shot.path.length,301);assert.deepEqual(shot.paths,[shot.path]);
  assert.deepEqual(shot,traceShot(state,aim)); assert.equal(JSON.stringify(state),before);
  assert.ok(shot.path.some(p=>p.y<shot.path[0].y));assert.equal(shot.explosions.length,1);
- assert.deepEqual(shot.explosions[0],{...shot.path[300],radius:38});
+ assert.deepEqual(shot.explosions[0],{...shot.path[300],radius:28});
  const landing=shot.path.findIndex((p,i)=>i>0&&Math.abs(p.y-(terrainHeight(state.terrain,p.x)-3))<1e-8);
  assert.ok(landing>0&&landing<300);assert.ok(shot.path[300].x>shot.path[landing].x+20);
  assert.ok(shot.path.slice(landing).every(p=>p.y===362));
@@ -26,7 +26,7 @@ test('solid cover ricochets a rolling grenade without resetting or shortening it
  assert.ok(shot.path[300].x < bounce.x-10);
  assert.ok(shot.path.every(p=>p.x<obstacleX-9));
  assert.equal(shot.fuseDurationMs,5000);assert.equal(shot.path.length,301);
- assert.deepEqual(shot.explosions[0],{...shot.path[300],radius:38});assert.equal(state.obstacles[0].hp,60);
+ assert.deepEqual(shot.explosions[0],{...shot.path[300],radius:28});assert.equal(state.obstacles[0].hp,60);
  state.obstacles[0].hp=0;assert.deepEqual(traceShot(state,aim).path,free.path);
 });
 
@@ -69,6 +69,39 @@ test('unobstructed low-power grenades keep rolling until the five-second fuse ex
   const state=flat(),shot=traceShot(state,{...aim,angle:30,power});
   assert.equal(shot.path.length,301);assert.equal(shot.path[300].y,362);
   for(let i=240;i<300;i++)assert.ok(shot.path[i+1].x>shot.path[i].x,`${power}, sample ${i}`);
-  assert.deepEqual(shot.explosions[0],{...shot.path[300],radius:38});
+  assert.deepEqual(shot.explosions[0],{...shot.path[300],radius:28});
  }
 });
+
+ test('grenade blast is28damage with28radius and decreases sharply with distance',()=>{
+ assert.equal(ARTILLERY_WEAPONS.grenade.damage,28);assert.equal(ARTILLERY_WEAPONS.grenade.radius,28);
+ const amounts:number[]=[];
+ for(const offset of [0,25,45]){
+  const state=flat(),preview=traceShot(state,aim);state.tanks[1].x=preview.explosions[0].x+offset;
+  const result=fireArtilleryShot(state,aim);const blast=result.shot.explosions[0];assert.ok(blast);
+  const fall=Math.floor(Math.max(0,result.state.tanks[1].y-state.tanks[1].y-20)*.6);
+  amounts.push(state.tanks[1].hp-result.state.tanks[1].hp-fall);
+ }
+ assert.equal(amounts[0],28);assert.ok(amounts[1]>0&&amounts[1]<28);assert.equal(amounts[2],0);
+ });
+
+ test('rolling grenades rebound from80degree and nearvertical terrain faces instead of climbing',()=>{
+ for(const rise of [30,150]){
+ const s=flat(),shotAim={...aim,angle:30,power:30},free=traceShot(s,shotAim),land=free.path.find(p=>p.y===362)!;
+ const face=Math.ceil((land.x+25)/5)*5;s.terrain=s.terrain.map((h,i)=>i*5>face?h-rise:h);
+ const shot=traceShot(s,shotAim);assert.equal(shot.fuseDurationMs,5000);assert.equal(shot.path.length,301);assert.ok(shot.bounces?.length);
+ assert.ok(Math.max(...shot.path.map(p=>p.x))<face+1);assert.ok(shot.path[300].x<face-5);
+ }
+ });
+ test('grounded grenades never gain height on even gentle uphill ramps',()=>{
+ for(const slope of [.05,.5,1]){
+ const s=flat(),shotAim={...aim,angle:30,power:30},free=traceShot(s,shotAim),land=free.path.find(p=>p.y===362)!;
+ const start=Math.ceil((land.x+10)/5)*5;s.terrain=s.terrain.map((h,i)=>h-Math.max(0,i*5-start)*slope);
+ const shot=traceShot(s,shotAim),landing=shot.path.findIndex(p=>p.y===362),grounded=shot.path.slice(landing),maxX=Math.max(...grounded.map(p=>p.x));
+ assert.ok(landing>0);assert.ok(grounded.every(p=>p.y>=362-1e-6));assert.ok(maxX<=start+1);assert.ok(shot.path[300].x<maxX-5);assert.equal(shot.fuseDurationMs,5000);
+ }
+ });
+ test('an airborne grenade can clear a steep terrain crest when its arc is above the top',()=>{
+ const s=flat();s.terrain=s.terrain.map((h,i)=>i*5>200?h-60:h);
+ const shot=traceShot(s,{...aim,angle:70,power:70});assert.ok(shot.path.some(p=>p.x>210&&p.y<302));assert.equal(shot.fuseDurationMs,5000);
+ });

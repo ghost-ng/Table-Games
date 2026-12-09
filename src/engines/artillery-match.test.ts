@@ -75,7 +75,7 @@ test('a tank may drive within its crater but cannot climb out even on a gentle r
 test('EMP passes the movement allowance to its victim and movement does not consume disruption', () => {
   const state = flat(); state.tanks[1].x = 140;
   const moved = moveArtilleryTank(state, -1, 10);
-  const stunned = fireArtilleryShot(moved, { angle: 90, power: 10, weapon: 'emp' }).state;
+  const stunned = fireArtilleryShot(moved, { angle: 45, power: 10, weapon: 'emp' }).state;
   assert.equal(stunned.movementUsed, 0); assert.equal(stunned.current, 1); assert.equal(stunned.tanks[1].empTurns, 2);
   const again = moveArtilleryTank(stunned, 1, 30); assert.equal(again.movementUsed, 30); assert.equal(again.tanks[1].empTurns, 2);
   assert.equal(expireArtilleryEMPWindow(again, 999999), again);
@@ -94,10 +94,10 @@ test('ricochets physically bounce once or twice with decreasing range and only t
   }
 });
 
-test('ricochet direct hits detonate without bouncing and viewport edges never reflect it', () => {
+test('ricochet tank hits detonate, cover reflects, and viewport edges never reflect it', () => {
   const state = flat(); const direct = traceShot(state, { angle: 90, power: 10, weapon: 'ricochet' }); assert.equal(direct.bounces!.length, 0); assert.equal(direct.explosions.length, 1);
   state.obstacles = [{ id: 0, kind: 'building', x: 200, y: 200, width: 40, height: 165, hp: 60, maxHp: 60 }];
-  assert.equal(traceShot(state, { angle: 5, power: 50, weapon: 'ricochet' }).bounces!.length, 0);
+  assert.equal(traceShot(state, { angle: 5, power: 50, weapon: 'ricochet' }).bounces!.length, 1);
   state.obstacles = [];
   const miss = traceShot(state, { angle: 135, power: 100, weapon: 'ricochet' }); assert.equal(miss.bounces!.length, 0); assert.equal(miss.explosions.length, 0);
   assert.ok(miss.path.every((point, i, path) => i === 0 || point.x <= path[i - 1].x));
@@ -123,7 +123,7 @@ test('turn-limit explanations report remaining HP and distinguish wins from tied
 });
 
 test('combat eliminations name the weapon and damage', () => {
-  const state = flat(); state.turn = 43; state.tanks[1].x = 140; state.tanks[1].hp = 1;
+  const state = flat(); state.turn = 43; state.tanks[1].x = 120; state.tanks[1].hp = 1;
   const result = fireArtilleryShot(state, { angle: 90, power: 10, weapon: 'emp' }).state;
   assert.equal(result.winner, 0); assert.match(result.roundEndReason!, /eliminated by EMP impact \(1 HP lost\)/);
   assert.doesNotMatch(result.roundEndReason!, /eliminated by the storm/);

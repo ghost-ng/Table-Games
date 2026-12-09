@@ -14,7 +14,7 @@ export type BoardTank = {
   team?: number;
 };
 
-export type BoardObstacle = { id: string | number; material?: ArtilleryMaterial; supports?: StructureSupport[]; shedLevel?: number; kind?: 'bridge' | 'tower' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble' | 'house' | 'wreckage'; houseStyle?: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number };
+export type BoardObstacle = { id: string | number; material?: ArtilleryMaterial; supports?: StructureSupport[]; shedLevel?: number; kind?: 'crystal' | 'spire' | 'basalt' | 'bridge' | 'tower' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble' | 'house' | 'wreckage'; houseStyle?: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number };
 export type BoardShot = { collapses?: (string | number)[]; moon?: {x:number;y:number}; evasions?: { tankId: number; from: { x: number; y: number }; to: { x: number; y: number }; pathIndex: number; triggerIndex: number; triggerProgress: number }[]; weapon?: 'guided' | 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire' | 'grenade'; fuseDurationMs?: number; droneOrigin?: { x: number; y: number }; target?: { x: number; y: number }; guidanceEndIndex?: number; splitPoint?: { x: number; y: number }; splitIndex?: number; burrowStartIndex?: number; burrowStart?: { x: number; y: number }; path: { x: number; y: number }[]; paths?: { x: number; y: number }[][]; explosions: { x: number; y: number; radius: number }[]; shockwaves?: { x: number; y: number; radius: number }[]; bounces?: { x: number; y: number }[]; message?: string };
 
 export type ArtilleryBoardProps = {

@@ -40,7 +40,7 @@ test('shield damage and ten-point turn decay add together without restoring ener
 });
 
 test('EMP immunity lasts through the fifth shield turn and ends when it expires',()=>{
- let state=activateShield(flat());state.tanks[1].x=140;
+ let state=activateShield(flat());state.tanks[1].x=120;
  for(let i=0;i<4;i++)state=skipArtilleryTurn(state);
  state.current=1;
  const emp={angle:90,power:10,weapon:'emp' as const},protectedResult=fireArtilleryShot(state,emp).state;

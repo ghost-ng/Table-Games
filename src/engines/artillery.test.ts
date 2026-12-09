@@ -229,7 +229,7 @@ test('clock-based wind requests cannot change weather or revision', () => {
   state.phase = 'over'; assert.throws(() => advanceArtilleryWind(state));
 });
 
-function empTarget(): ArtilleryState { const state = flat(); state.tanks[1].x = 140; state.tanks[1].shield = 0; return state; }
+function empTarget(): ArtilleryState { const state = flat(); state.tanks[1].x = 120; state.tanks[1].shield = 0; return state; }
 const empAim = { angle: 90, power: 10, weapon: 'emp' as const };
 
 test('EMP deals modest damage and disables support for two victim turns without a bonus shot', () => {
@@ -257,7 +257,7 @@ test('EMP deals modest damage and disables support for two victim turns without 
 
 test('multiple EMP victims retain disruption independently through other players turns', () => {
   let state = createArtilleryGame({ players: 4, humanCount: 4, teamMode: false, scene: { seed: 1, obstacles: 0, hillHeight: 0, roughness: 0, wind: 0 } });
-  state.tanks[0].x = 100; state.tanks[1].x = 140; state.tanks[2].x = 160; state.tanks[3].x = 800;
+  state.tanks[0].x = 100; state.tanks[1].x = 120; state.tanks[2].x = 130; state.tanks[3].x = 800;
   state = fireArtilleryShot(state, empAim).state;
   assert.deepEqual(state.tanks.map(t => t.empTurns), [0,2,2,0]);
   assert.equal(expireArtilleryEMPWindow(state, 999999999), state);
@@ -276,7 +276,7 @@ test('EMP misses, self-only hits and friendly hits do not disrupt tanks', () => 
 });
 
 test('new rounds reset EMP disruption and defeated enemies receive no disruption', () => {
-  const team = teamsFlat(); team.tanks[1].x = team.tanks[0].x + 40; team.tanks[1].hp = 1; team.tanks[2].hp = 0; team.tanks[3].hp = 0;
+  const team = teamsFlat(); team.tanks[1].x = team.tanks[0].x + 20; team.tanks[1].hp = 1; team.tanks[2].hp = 0; team.tanks[3].hp = 0;
   const won = fireArtilleryShot(team, empAim).state;
   assert.equal(won.phase, 'over'); assert.equal(won.winningTeam, 0); assert.equal(won.tanks[1].empTurns, 0);
   const stale = fireArtilleryShot(empTarget(), empAim).state; stale.phase = 'over';
@@ -358,7 +358,7 @@ test('any remaining shield blocks enemy EMP damage and disables without extra sh
 
 test('a mixed EMP blast disables only unshielded surviving enemies until their turn ends', () => {
   const state = createArtilleryGame({ players: 3, humanCount: 1, teamMode: false, scene: { seed: 1, obstacles: 0, hillHeight: 0, roughness: 0, wind: 0 } });
-  state.tanks[0].x = 100; state.tanks[0].x = 100; state.tanks[1].x = 140; state.tanks[2].x = 160; state.tanks[1].shield = 50; state.tanks[1].shieldTurns = 5;
+  state.tanks[0].x = 100; state.tanks[0].x = 100; state.tanks[1].x = 120; state.tanks[2].x = 130; state.tanks[1].shield = 50; state.tanks[1].shieldTurns = 5;
   const result = fireArtilleryShot(state, empAim, state.revision, { now: 2000 }).state;
   assert.equal(result.tanks[1].hp, ARTILLERY_START_HEALTH); assert.equal(result.tanks[1].shield, 40);
   assert.ok(result.tanks[2].hp < ARTILLERY_START_HEALTH); assert.deepEqual(result.tanks.map(t => t.empTurns), [0,0,2]);

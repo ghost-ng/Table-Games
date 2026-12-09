@@ -172,7 +172,7 @@ test('available airstrike is useful to sheltered bots and its two bursts deal st
 });
 
 
-test('every ground payload has a useful independently aimed tactical opportunity', () => {
+test('ground payload choices reflect tactical value and conserve weaker grenades on open ground', () => {
   const cases = [ ['grenade', 180, false], ['burst', 180, false], ['quake', 260, false], ['heavy', 180, false], ['emp', 180, false], ['ricochet', 180, false], ['bunker', 260, true], ['shellshock', 180, false] ] as const;
   for (const [weapon, x, cover] of cases) {
     const state = createArtilleryGame({ players: 2, humanCount: 0, teamMode: false, scene: { seed: 1, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } });
@@ -180,7 +180,8 @@ test('every ground payload has a useful independently aimed tactical opportunity
     for (const w of Object.keys(state.tanks[0].ammo) as (keyof typeof state.tanks[0]['ammo'])[]) state.tanks[0].ammo[w] = w === weapon ? 2 : 0;
     if (cover) state.obstacles = [{ id: 0, kind: 'building', x: (100+x)/2, y: 220, width: 35, height: 145, hp: 60, maxHp: 60 }];
     const before = JSON.stringify(state), aim = chooseArtilleryShot(state, 'hard', () => .5);
-    assert.equal(aim.weapon, weapon); const result = fireArtilleryShot(state, aim).state;
+    // The smaller 28-damage grenade should not displace a stronger direct Standard hit.
+    assert.equal(aim.weapon, weapon === 'grenade' ? 'shell' : weapon); const result = fireArtilleryShot(state, aim).state;
     assert.ok(result.tanks[1].hp < state.tanks[1].hp || result.obstacles.some((o,i) => o.hp < state.obstacles[i].hp || o.kind === 'rubble'), weapon);
     assert.equal(JSON.stringify(state), before);
     state.tanks[0].ammo[weapon] = 0; assert.equal(chooseArtilleryShot(state, 'hard', () => .5).weapon, 'shell');
@@ -219,4 +220,20 @@ test('last special ammunition is conserved when a standard shell can finish the 
   for (const w of Object.keys(state.tanks[0].ammo) as (keyof typeof state.tanks[0]['ammo'])[]) state.tanks[0].ammo[w] = 1;
   const aim = chooseArtilleryShot(state, 'hard', () => .5);
   assert.equal(aim.weapon, 'shell'); assert.equal(fireArtilleryShot(state, aim).state.tanks[1].hp, 0);
+});
+
+test('AI uses a grenade rebound through natural cover when its standard shot cannot hurt the enemy', () => {
+  const state = createArtilleryGame({ players: 2, humanCount: 0, teamMode: false, scene: { seed: 6, obstacles: 8, wind: 0 } });
+  state.turn = 4; state.moonFallen = true;
+  for (const weapon of Object.keys(state.tanks[0].ammo) as (keyof (typeof state.tanks)[number]['ammo'])[]) state.tanks[0].ammo[weapon] = weapon === 'grenade' ? 2 : 0;
+  const before = JSON.stringify(state), aim = chooseArtilleryShot(state, 'normal', () => .5);
+  assert.equal(aim.weapon, 'grenade');
+  const result = fireArtilleryShot(state, aim);
+  assert.ok(result.shot.bounces?.length, 'The grenade rebounds from the intervening cover.');
+  assert.equal(state.tanks[1].hp - result.state.tanks[1].hp, 28);
+  assert.equal(JSON.stringify(state), before);
+  state.tanks[0].ammo.grenade = 0;
+  const standard = chooseArtilleryShot(state, 'normal', () => .5);
+  assert.equal(standard.weapon, 'shell');
+  assert.equal(fireArtilleryShot(state, standard).state.tanks[1].hp, state.tanks[1].hp);
 });

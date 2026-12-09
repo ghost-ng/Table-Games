@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGuidedFlight, stepGuidedFlight, GUIDED_STEP, GUIDED_SPEED, GUIDED_TURN_RATE, GUIDED_MAX_STEPS } from './artillery-guided';
+import { createGuidedFlight, stepGuidedFlight, GUIDED_STEP, GUIDED_SPEED, GUIDED_TURN_RATE, GUIDED_MAX_STEPS, advanceGuidedInterceptor, GUIDED_INTERCEPTOR_SPEED, GUIDED_INTERCEPTOR_TURN_RATE } from './artillery-guided';
 import { createArtilleryGame, launchArtilleryGuidedFlight, advanceArtilleryGuidedFlight, reactToArtilleryGuidedFlight, traceShot, fireArtilleryShot, hasArtilleryWeapon, skipArtilleryTurn, type ArtilleryAim } from './artillery';
 const flat=(practice=false)=>{
  const state=createArtilleryGame({players:2,humanCount:2,rules:{practice},scene:{seed:1,hillHeight:0,roughness:0,obstacles:0,wind:0}});
@@ -105,21 +105,22 @@ test('swept obstacle checks catch a narrow mountain tip between samples',async()
 });
 
 test('local guided defense warns, launches once, and preserves replay ammunition accounting',()=>{
- const state=flat();state.tanks[1].x=350;state.tanks[1].airDefenseTurns=4;state.tanks[1].airDefenseAmmo=2;
+ const state=flat();state.tanks[1].x=700;state.tanks[1].airDefenseTurns=4;state.tanks[1].airDefenseAmmo=2;
  const before=JSON.stringify(state);let flight=launchArtilleryGuidedFlight(state),sawWarning=false,sawInterceptor=false;
- while(!flight.done){flight=advanceArtilleryGuidedFlight(state,flight,{x:350,y:391});sawWarning ||= (flight.defenseWarningMs??0)>0;sawInterceptor ||= !!flight.interceptor;}
+ while(!flight.done){flight=advanceArtilleryGuidedFlight(state,flight,{x:700,y:391});sawWarning ||= (flight.defenseWarningMs??0)>0;sawInterceptor ||= !!flight.interceptor;}
  assert.ok(sawWarning);assert.ok(sawInterceptor);
- const result=fireArtilleryShot(state,{...aim,target:{x:350,y:391},guidedTargets:flight.targets});
+ const result=fireArtilleryShot(state,{...aim,target:{x:700,y:391},guidedTargets:flight.targets});
  assert.deepEqual(result.shot.path,flight.path);assert.equal(result.state.tanks[1].airDefenseAmmo,1);assert.equal(JSON.stringify(state),before);
 });
 
-test('guided warning waits450ms and intercept gives at least3.2seconds of flight',()=>{
+test('guided defense warns before launching and has no guaranteed interception timer',()=>{
  const state=flat();state.tanks[1].airDefenseTurns=4;state.tanks[1].airDefenseAmmo=2;
  let flight={...createGuidedFlight({x:900,y:200}),heading:-Math.PI/2};
  flight=advanceArtilleryGuidedFlight(state,flight,{x:900,y:-1400});assert.ok(flight.defenseWarningMs);assert.equal(flight.interceptor,undefined);
- while(flight.steps<54)flight=advanceArtilleryGuidedFlight(state,flight,{x:900,y:-1400});assert.equal(flight.interceptor,undefined);
- while(!flight.done)flight=advanceArtilleryGuidedFlight(state,flight,{x:900,y:-1400});
- assert.equal(flight.steps,384);assert.equal(flight.intercepted,true);
+ while(flight.steps<191)flight=advanceArtilleryGuidedFlight(state,flight,{x:900,y:-1400});assert.equal(flight.interceptor,undefined);
+ flight=advanceArtilleryGuidedFlight(state,flight,{x:900,y:-1400});assert.ok(flight.interceptor);
+ while(flight.steps<384)flight=advanceArtilleryGuidedFlight(state,flight,{x:900,y:-1400});
+ assert.equal(flight.done,false);assert.equal(flight.intercepted,undefined);
 });
 
 test('guided defense ignores expired, dead, own and allied protection',()=>{
@@ -144,7 +145,50 @@ test('guided impacts before air defense arrives still resolve normally',()=>{
   const state=flat();state.tanks[1].x=100+distance;state.tanks[1].airDefenseTurns=4;state.tanks[1].airDefenseAmmo=2;
   let flight=launchArtilleryGuidedFlight(state);
   while(!flight.done)flight=advanceArtilleryGuidedFlight(state,flight,flight.steps<100?{x:state.tanks[1].x,y:200}:state.tanks[1]);
-  assert.equal(!!flight.intercepted,distance>=600,String(distance));assert.equal(!!flight.impact,distance<600,String(distance));
-  const result=fireArtilleryShot(state,{...aim,target:state.tanks[1],guidedTargets:flight.targets});assert.deepEqual(result.shot.path,flight.path);assert.equal(result.state.tanks[1].airDefenseAmmo,1);
+  assert.equal(!!flight.intercepted,distance>=300,String(distance));assert.equal(!!flight.impact,distance<300,String(distance));
+  const result=fireArtilleryShot(state,{...aim,target:state.tanks[1],guidedTargets:flight.targets});assert.deepEqual(result.shot.path,flight.path);assert.equal(result.state.tanks[1].airDefenseAmmo,flight.interceptorLaunched?1:2);
  }
+ });
+
+ test('warning-time evasive guidance defeats pursuit while the same predictable approach is intercepted',()=>{
+ for(const evade of [false,true]){
+  const state=flat();state.tanks[1].x=700;state.tanks[1].airDefenseTurns=4;state.tanks[1].airDefenseAmmo=2;const before=JSON.stringify(state);
+  let flight=launchArtilleryGuidedFlight(state),expiredWhileFlying=false;
+  while(!flight.done){
+   const target=evade&&flight.defenseTankId!==undefined?{x:1000,y:0}:flight.steps<100?{x:700,y:200}:{x:700,y:391};
+   flight=advanceArtilleryGuidedFlight(state,flight,target);
+   expiredWhileFlying ||= !!flight.interceptorExpired&&!flight.done;
+  }
+  assert.equal(!!flight.intercepted,!evade);assert.equal(expiredWhileFlying,evade);
+  if(evade){assert.equal(flight.interceptor,undefined);assert.equal(flight.steps,GUIDED_MAX_STEPS);}
+  const replay=fireArtilleryShot(state,{...aim,target:{x:700,y:391},guidedTargets:flight.targets});
+  assert.deepEqual(replay.shot.path,flight.path);assert.equal(replay.state.tanks[1].airDefenseAmmo,1);assert.equal(JSON.stringify(state),before);
+ }
+ });
+ test('interceptor travels continuously with bounded steering and swept proximity collision',()=>{
+ const previous={...createGuidedFlight({x:500,y:200}),interceptor:{x:400,y:200},interceptorHeading:0,interceptorLaunched:true};
+ const next={...previous,x:500,y:198};const stepped=advanceGuidedInterceptor(previous,next,{x:0,y:0});
+ near(Math.hypot(stepped.interceptor!.x-400,stepped.interceptor!.y-200),GUIDED_INTERCEPTOR_SPEED*GUIDED_STEP);
+ assert.ok(Math.abs(stepped.interceptorHeading!)<=GUIDED_INTERCEPTOR_TURN_RATE*GUIDED_STEP+1e-12);assert.equal(stepped.done,false);
+ const crossing={...createGuidedFlight({x:500,y:200}),interceptor:{x:490,y:200},interceptorHeading:0};
+ const contact=advanceGuidedInterceptor(crossing,{...crossing,x:497.9,y:200},{x:0,y:0});assert.equal(contact.intercepted,true);
+ });
+
+ test('a human reaction of100to300ms can evade by pulling the guided missile upward',()=>{
+ for(const reactionMs of [100,200,300]){
+  const state=flat();state.tanks[1].x=700;state.tanks[1].airDefenseTurns=4;state.tanks[1].airDefenseAmmo=2;
+  let flight=launchArtilleryGuidedFlight(state),expiredWhileFlying=false;
+  while(!flight.done){
+   const reacting=flight.defenseDetectionStep!==undefined && (flight.steps-flight.defenseDetectionStep)*GUIDED_STEP*1000>=reactionMs;
+   const target=reacting?{x:700,y:0}:flight.steps<100?{x:700,y:200}:{x:700,y:391};
+   flight=advanceArtilleryGuidedFlight(state,flight,target);expiredWhileFlying ||= !!flight.interceptorExpired&&!flight.done;
+  }
+  assert.equal(flight.intercepted,undefined,`${reactionMs}ms reaction`);assert.ok(expiredWhileFlying,`${reactionMs}ms reaction`);assert.equal(flight.interceptor,undefined);
+  const result=fireArtilleryShot(state,{...aim,target:{x:700,y:0},guidedTargets:flight.targets});assert.deepEqual(result.shot.path,flight.path);assert.equal(result.state.tanks[1].airDefenseAmmo,1);
+ }
+ });
+
+ test('interceptor uses broad turns that a guided missile can out-turn',()=>{
+  assert.ok(GUIDED_INTERCEPTOR_TURN_RATE<=1);
+  assert.ok(GUIDED_INTERCEPTOR_SPEED/GUIDED_INTERCEPTOR_TURN_RATE>=330);
  });

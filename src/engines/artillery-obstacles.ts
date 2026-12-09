@@ -1,8 +1,11 @@
 import { structureOutline } from './artillery-materials';
-export type ArtilleryObstacleKind = 'bridge' | 'tower' | 'wreckage' | 'house' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble';
+export type ArtilleryObstacleKind = 'crystal' | 'spire' | 'basalt' | 'bridge' | 'tower' | 'wreckage' | 'house' | 'tree' | 'mountain' | 'building' | 'boulder' | 'rock' | 'rubble';
 export interface ObstaclePoint { x: number; y: number }
 export interface ObstacleGeometry { kind?: ArtilleryObstacleKind; x: number; y: number; width: number; height: number }
 const outlines: Record<ArtilleryObstacleKind, readonly ObstaclePoint[]> = {
+  crystal: [[0,1],[0.03,0.48],[0.17,0.29],[0.3,0.46],[0.34,0.72],[0.39,0.14],[0.55,0],[0.68,0.19],[0.67,0.66],[0.77,0.4],[0.91,0.27],[0.98,0.5],[1,1]].map(([x,y])=>({x,y})),
+  spire: [[0,1],[0.2,0.67],[0.29,0.36],[0.61,0.08],[0.86,0],[0.69,0.35],[0.65,0.7],[1,1]].map(([x,y])=>({x,y})),
+  basalt: [[0,1],[0,0.58],[0.12,0.51],[0.25,0.55],[0.25,0.25],[0.39,0.17],[0.52,0.22],[0.52,0.06],[0.68,0],[0.82,0.07],[0.82,0.4],[0.93,0.35],[1,0.42],[1,1]].map(([x,y])=>({x,y})),
   bridge: structureOutline('bridge'), tower: structureOutline('tower'),
   wreckage: [[0,1],[0.08,0.5],[0.28,0.45],[0.4,0],[0.62,0.14],[0.74,0.52],[0.94,0.6],[1,1]].map(([x,y])=>({x,y})),
   house: [[0,1],[0,0.38],[0.5,0],[1,0.38],[1,1]].map(([x,y]) => ({x,y})),

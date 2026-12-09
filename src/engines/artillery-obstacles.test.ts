@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { obstacleOutline, obstacleContains, type ArtilleryObstacleKind } from './artillery-obstacles';
-import { createArtilleryGame, ARTILLERY_MAX_OBSTACLES, traceShot, settleArtilleryObstacle, nextArtilleryRound } from './artillery';
+import { createArtilleryGame, ARTILLERY_MAX_OBSTACLES, traceShot, settleArtilleryObstacle, nextArtilleryRound, adaptArtilleryWorld } from './artillery';
 const kinds: ArtilleryObstacleKind[] = ['tree', 'mountain', 'building', 'boulder', 'rock', 'house'];
 
 test('each kind has its own bounded silhouette and collision excludes empty top corners', () => {
@@ -124,7 +124,7 @@ test('seeded houses use all eight styles and remain much smaller than tall build
  const state=createArtilleryGame({players:4,humanCount:1,scene:{seed,obstacles:6,trees}});
  assert.equal(state.obstacles.length,6);assert.equal(state.obstacles.filter(o=>o.kind==='tree').length,trees);
  }
- const defaults=createArtilleryGame({players:2,humanCount:1,scene:{seed:1}});assert.equal(defaults.obstacles.filter(o=>o.kind==='tree').length,2);
+ const defaults=createArtilleryGame({players:2,humanCount:1,scene:{seed:1}});assert.equal(defaults.obstacles.length,8);assert.equal(defaults.obstacles.filter(o=>o.kind==='tree').length,2);
  const forest=createArtilleryGame({players:2,humanCount:1,scene:{seed:1,obstacles:6,trees:99}});assert.equal(forest.scene.trees,6);
  assert.ok(new Set(forest.obstacles.map(o=>o.height)).size>1);forest.phase='over';const next=nextArtilleryRound(forest);assert.equal(next.scene.trees,6);assert.equal(next.obstacles.filter(o=>o.kind==='tree').length,6);
  });
@@ -132,8 +132,38 @@ test('seeded houses use all eight styles and remain much smaller than tall build
  test('alien scenes replace built structures with natural formations and persist across rounds',()=>{
  for(let seed=1;seed<=20;seed++){
  const state=createArtilleryGame({players:4,humanCount:1,scene:{seed,obstacles:12,trees:3,alienFormations:true}});
- assert.equal(state.obstacles.length,12);assert.equal(state.obstacles.filter(o=>o.kind==='tree').length,3);assert.ok(state.obstacles.every(o=>['tree','mountain','rock','boulder'].includes(o.kind)));
- state.phase='over';const next=nextArtilleryRound(state);assert.equal(next.scene.alienFormations,true);assert.ok(next.obstacles.every(o=>['tree','mountain','rock','boulder'].includes(o.kind)));
+ assert.equal(state.obstacles.length,12);assert.equal(state.obstacles.filter(o=>o.kind==='crystal').length,3);assert.ok(state.obstacles.every(o=>['crystal','spire','basalt','mountain','rock','boulder'].includes(o.kind)));
+ state.phase='over';const next=nextArtilleryRound(state);assert.equal(next.scene.alienFormations,true);assert.ok(next.obstacles.every(o=>['crystal','spire','basalt','mountain','rock','boulder'].includes(o.kind)));
  const earth=createArtilleryGame({players:2,humanCount:1,scene:{seed,obstacles:9}});assert.ok(earth.obstacles.some(o=>o.kind==='house'));assert.ok(earth.obstacles.some(o=>o.kind==='building'));
  }
+ });
+
+ test('alien silhouettes are distinct solid mineral formations with exposed gaps and broad bases',async()=>{
+ const {materialForObstacle}=await import('./artillery-materials');
+ const variants=['crystal','spire','basalt'] as const;
+ assert.equal(new Set(variants.map(kind=>JSON.stringify(obstacleOutline(kind)))).size,3);
+ for(const kind of variants){
+ const shape=obstacleOutline(kind);assert.notDeepEqual(shape,obstacleOutline('tree'));assert.ok(shape.every(p=>p.x>=0&&p.x<=1&&p.y>=0&&p.y<=1));assert.equal(materialForObstacle({kind}),'stone');
+ const obstacle={kind,x:200,y:100,width:100,height:100};assert.equal(obstacleContains(obstacle,200,195),true);assert.equal(obstacleContains(obstacle,151,101),false);
+ for(const p of shape)assert.equal(obstacleContains(obstacle,150+p.x*100,100+p.y*100),true,kind);
+ }
+ const crystal={kind:'crystal' as const,x:200,y:100,width:100,height:100};assert.equal(obstacleContains(crystal,183,145),false);assert.equal(obstacleContains(crystal,205,145),true);
+ });
+ test('alien crystal count replaces tree count exactly, including zero and full scenes',()=>{
+ for(const count of [0,2,6]){
+ const s=createArtilleryGame({players:4,humanCount:1,scene:{seed:14,obstacles:6,trees:count,alienFormations:true}});
+ assert.equal(s.obstacles.filter(o=>o.kind==='crystal').length,count);assert.equal(s.obstacles.some(o=>o.kind==='tree'),false);assert.equal(s.obstacles.length,6);
+ s.phase='over';const next=nextArtilleryRound(s);assert.equal(next.obstacles.filter(o=>o.kind==='crystal').length,count);assert.equal(next.obstacles.some(o=>o.kind==='tree'),false);
+ }
+ });
+
+ test('live world switching converts physical obstacle kinds without resetting match state',()=>{
+ const earth=createArtilleryGame({players:4,humanCount:2,scene:{seed:1,obstacles:9}});earth.tanks[0].score=-12;
+ const before=JSON.stringify(earth),alien=adaptArtilleryWorld(earth,true);
+ assert.equal(alien.revision,earth.revision+1);assert.equal(alien.scene.alienFormations,true);assert.deepEqual(alien.tanks,earth.tanks);assert.deepEqual(alien.terrain,earth.terrain);
+ assert.ok(alien.obstacles.every(o=>!['tree','building','house','bridge','tower'].includes(o.kind)));
+ for(const original of earth.obstacles){const converted=alien.obstacles.find(o=>o.id===original.id)!;for(const key of ['x','y','width','height','hp','maxHp'] as const)assert.equal(converted[key],original[key]);if(converted.kind!==original.kind){assert.equal(converted.material,'stone');assert.equal(converted.supports,undefined);assert.notDeepEqual(obstacleOutline(converted.kind),obstacleOutline(original.kind));}}
+ assert.equal(JSON.stringify(earth),before);assert.equal(adaptArtilleryWorld(alien,true),alien);
+ const returned=adaptArtilleryWorld(alien,false);assert.equal(returned.scene.alienFormations,false);assert.equal(returned.revision,alien.revision+1);assert.ok(returned.obstacles.every(o=>!['crystal','spire','basalt'].includes(o.kind)));assert.deepEqual(returned.tanks,earth.tanks);assert.ok(returned.obstacles.filter(o=>o.kind==='tree').every(o=>o.material==='wood'));
+ assert.equal(adaptArtilleryWorld(returned,false),returned);
  });

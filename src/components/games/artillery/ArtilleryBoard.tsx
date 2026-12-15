@@ -1,4 +1,5 @@
 import {coverDamagePatches,coverDamagePalette,coverDamageSlice} from '../../../utils/artillery-cover-damage';
+import {terrainRubbleFragments} from '../../../utils/artillery-terrain-rubble';
 import { alienFormation, alienFormationDescription, alienFormationSlice, alienFormationSeamSlice } from '../../../utils/artillery-alien-formations';
 import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
 import { MissileFlame } from './MissileFlame';
@@ -228,6 +229,8 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     const arcade = arcadePalette(scenery);
     const naturalGround = { aurora: '#52665d', sunset: '#967458', crystal: '#726c82', synthwave: '#52665d', forest: '#657350', coast: '#a69e85', alpine: '#858d83', lunar: '#85888c', gasgiant: '#92a9b5', volcanic: '#514644' }[scenery];
     const terrainColor = digital ? '#35453c' : neon ? arcade.earth : realistic ? naturalGround : retro ? ({ aurora: '#005544', sunset: '#aa5500', crystal: '#550088', synthwave: '#880055', forest: '#005500', coast: '#aaaa55', alpine: '#555577', lunar: '#777777', gasgiant: '#557799', volcanic: '#553333' }[scenery]) : scenery === 'sunset' ? '#865259' : scenery === 'crystal' ? '#555583' : ['forest', 'coast', 'alpine', 'lunar', 'gasgiant', 'volcanic'].includes(scenery) ? naturalGround : '#21575e';
+    const earthRubble = terrainRubbleFragments(state.terrain, state.baselineTerrain ?? state.terrain);
+    const earthRubblePalette = digital ? ['#53675c','#8b9c8c','#263b39'] : neon ? [arcade.stone,arcade.light,arcade.ink] : retro ? ['#777799','#aaaacc','#333344'] : [MATERIALS[scenery].stone,MATERIALS[scenery].light,MATERIALS[scenery].shade];
     const weapon = shot?.weapon ?? 'shell';
     const flightEnd = weapon === 'bunker' ? 0.73 : weapon === 'emp' ? 0.55 : 0.78;
     const impactStart = weapon === 'bunker' ? 0.73 : weapon === 'emp' ? 0.55 : weapon === 'grenade' ? 0.78 : 0.8;
@@ -249,6 +252,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     {!backdropUrl && !realistic && !digital ? <View style={[styles.moon, { right: '18%', top: '13%', width: width * 0.075, height: width * 0.075, borderRadius: retro ? 0 : width * 0.075, backgroundColor: retro ? '#ffffaa' : neon ? '#ff55dd' : scenery === 'sunset' ? '#ffd292' : '#a8e2e4' }]}/> : null}
     {Array.from({ length: realistic || digital ? 0 : 24 }, (_, i) => <View key={`star${i}`} style={{ position: 'absolute', width: i % 5 === 0 ? 3 : 1, height: i % 5 === 0 ? 3 : 1, backgroundColor: '#e6faff', opacity: 0.4, left: `${noise(i * 2) * 100}%`, top: `${noise(i * 2 + 1) * 52}%` }}/>)}
     {sceneryTerrain(state.terrain).map(({x,y}, i) => <View key={i} style={{ position: 'absolute', left: x * scale, top: y * scale, height: (700-y)*scale, width: width / (state.terrain.length - 1) + 1, backgroundColor: terrainColor, borderTopWidth: 2, borderTopColor: digital ? '#93b8a4' : neon ? arcade.ink : retro ? '#ffffaa' : realistic || ['lunar', 'gasgiant', 'volcanic'].includes(scenery) ? MATERIALS[scenery].light : '#8cd6bc' }}/>)}
+    {earthRubble.map((fragment,i)=><View key={`earth-rubble-${i}`} pointerEvents="none" style={{position:'absolute',left:(fragment.x-fragment.width*.5)*scale,top:(fragment.y-fragment.height*.5)*scale,width:fragment.width*scale,height:fragment.height*scale,backgroundColor:earthRubblePalette[fragment.shade],borderTopWidth:Math.max(.5,fragment.height*scale*.22),borderTopColor:earthRubblePalette[1],borderBottomWidth:Math.max(.5,fragment.height*scale*.18),borderBottomColor:earthRubblePalette[2],borderRadius:Math.max(1,fragment.height*scale*.2),transform:[{rotate:`${fragment.tilt}deg`}]}}/>)}
     {digital ? <>
 
       {Array.from({length:26},(_,i)=>{ const x=-250+i*60, ground=terrainHeight(state.terrain,Math.max(0,Math.min(1000,x))); return <View key={`grid${i}`} style={{position:'absolute',left:x*scale,top:ground*scale,width:Math.max(.5,scale*.7),height:(700-ground)*scale,backgroundColor:'#80bbb21c'}}/>; })}

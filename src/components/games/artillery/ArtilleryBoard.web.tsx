@@ -1,4 +1,5 @@
 import {coverDamagePatches,coverDamagePalette} from '../../../utils/artillery-cover-damage';
+import {terrainRubbleFragments} from '../../../utils/artillery-terrain-rubble';
 import { alienFormation, alienFormationDescription, alienFormationFacets, alienFormationSeams } from '../../../utils/artillery-alien-formations';
 import { missileFlamePalette, missileHeading, airstrikeWarningFrame } from '../../../utils/artillery-missile-visuals';
 import { tankAppearancePalette, tankAppearanceProfile } from '../../../utils/artillery-tank-appearance';
@@ -261,6 +262,17 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
       visualTerrain.forEach(({x,y}, i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
       ctx.strokeStyle = digital ? '#93b8a4' : neon ? arcade.ink : retro ? retroLight : realistic ? (scenery === 'sunset' ? '#ccb394' : ['forest', 'coast', 'alpine', 'lunar', 'gasgiant', 'volcanic'].includes(scenery) ? p.line : '#a3afa2') : p.line; ctx.lineWidth = neon ? 3.5 : realistic || digital ? 1.5 : 2.5;
       ctx.shadowColor = neon ? '#00eeff' : p.glow; ctx.shadowBlur = neon ? 0 : retro || realistic || digital ? 0 : 4; ctx.stroke(); ctx.shadowBlur = 0;
+
+      const earthRubble = terrainRubbleFragments(state.terrain, state.baselineTerrain ?? state.terrain);
+      const rubblePalette = digital ? ['#53675c','#8b9c8c','#263b39'] : neon ? [arcade.stone,arcade.light,arcade.ink] : retro ? ['#777799','#aaaacc','#333344'] : [MATERIALS[scenery].stone,MATERIALS[scenery].light,MATERIALS[scenery].dark];
+      for (const fragment of earthRubble) {
+        ctx.save(); ctx.translate(fragment.x,fragment.y); ctx.rotate(fragment.tilt*Math.PI/180);
+        const w=fragment.width,h=fragment.height;
+        ctx.fillStyle=rubblePalette[2];ctx.beginPath();ctx.ellipse(0,h*.48,w*.66,h*.27,0,0,Math.PI*2);ctx.fill();
+        ctx.fillStyle=rubblePalette[fragment.shade];ctx.beginPath();ctx.moveTo(-w*.5,h*.3);ctx.lineTo(-w*.3,-h*.38);ctx.lineTo(w*.13,-h*.53);ctx.lineTo(w*.52,-h*.08);ctx.lineTo(w*.4,h*.43);ctx.closePath();ctx.fill();
+        ctx.fillStyle=rubblePalette[1];ctx.globalAlpha*=retro?1:.43;ctx.beginPath();ctx.moveTo(-w*.3,-h*.38);ctx.lineTo(w*.13,-h*.53);ctx.lineTo(w*.1,-h*.05);ctx.lineTo(-w*.16,h*.02);ctx.closePath();ctx.fill();
+        ctx.restore();
+      }
 
       // Shared silhouettes are also the engine's collision polygons. Materials stay clipped inside.
       (state.obstacles ?? []).filter(obstacle => obstacle.hp > 0).flatMap(obstacle => {

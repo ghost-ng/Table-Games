@@ -20,7 +20,7 @@ export interface ArtilleryAim { guidedTargets?: ArtilleryPoint[]; angle: number;
 export interface ArtilleryTank extends ArtilleryPoint {
   appearance?: TankAppearanceId;
   id: number; team: number; name: string; human: boolean; fuel: number; hp: number; shield: number;
-  crabWalkArmed: boolean; crabWalkCharges: number; shieldCharges: number; shieldTurns: number; airDefenseTurns: number; airDefenseCharges: number; airDefenseAmmo: number; empTurns: number; ammo: Record<Exclude<ArtilleryWeapon, 'shell'>, number>; wins: number; score: number; watermelonClaimed?: boolean;
+  crabWalkArmed: boolean; crabWalkCharges: number; shieldCharges: number; shieldTurns: number; airDefenseTurns: number; airDefenseCharges: number; airDefenseAmmo: number; empTurns: number; ammo: Record<Exclude<ArtilleryWeapon, 'shell'>, number>; wins: number; score: number;
 }
 export interface ArtillerySceneOptions { seed: number; hillHeight: number; roughness: number; obstacles: number; trees: number; alienFormations?: boolean; wind: number }
 export interface ArtilleryObstacle { material?: ArtilleryMaterial; supports?: StructureSupport[]; shedLevel?: number; kind: ArtilleryObstacleKind; houseStyle?: number; id: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number }
@@ -393,7 +393,7 @@ export function hasArtilleryWeapon(state: ArtilleryState, weapon: ArtilleryWeapo
   if (state.phase !== 'aim' || state.matchOver || !state.tanks[state.current] || state.tanks[state.current].hp <= 0 || !Object.prototype.hasOwnProperty.call(ARTILLERY_WEAPONS, weapon)) return false;
   if (weapon === 'drill') return false;
   if (weapon === 'shell') return true;
-  if (weapon === 'watermelon') return !!state.tanks[state.current].watermelonClaimed && state.tanks[state.current].ammo.watermelon>0;
+  if (weapon === 'watermelon') return state.tanks[state.current].ammo.watermelon > 0;
   if ((weapon === 'airstrike' || weapon === 'hellfire' || weapon === 'guided') && state.tanks[state.current].empTurns > 0) return false;
   if (state.rules.practice) return true;
   if (weapon === 'airstrike' && !state.airstrike.unlocked) return false;
@@ -829,7 +829,7 @@ export function fireArtilleryShot(state: ArtilleryState, aim: ArtilleryAim, expe
   if(shot.airDefenseTankId!==undefined) next.tanks.find(t=>t.id===shot.airDefenseTankId)!.airDefenseAmmo--;
   const disabledIds = new Set<number>(), eliminations: string[] = [];
   if(shot.moon) next.moonFallen=true;
-  if(aim.weapon==='grenade' && !actor.watermelonClaimed && shot.bounces?.some(point=>state.obstacles.some(obstacle=>obstacle.kind==='tree'&&obstacle.hp>0&&obstacleContains(obstacle,point.x,point.y)))){actor.watermelonClaimed=true;actor.ammo.watermelon=1;shot.message+=' WATERMELON UNLOCKED!';}
+  if(aim.weapon==='grenade' && actor.ammo.watermelon===0 && shot.bounces?.some(point=>state.obstacles.some(obstacle=>obstacle.kind==='tree'&&obstacle.hp>0&&obstacleContains(obstacle,point.x,point.y)))){actor.ammo.watermelon=1;shot.message+=' WATERMELON EARNED!';}
   const quakeReactions=new Map<number,{proximity:number;damage:number}>();
   const impactDamage=shot.moon?65:ARTILLERY_WEAPONS[aim.weapon].damage;
   if (aim.weapon === 'watermelon' && state.rules.practice) actor.ammo.watermelon--;
@@ -960,7 +960,7 @@ export function nextArtilleryRound(state: ArtilleryState, _rng?: () => number): 
   const next = createArtilleryGame({ players: state.tanks.length, humanCount: state.tanks.filter(t => t.human).length, names: state.tanks.map(t => t.name), rules: state.rules, teamMode: state.teamMode, teams: state.tanks.map(t => t.team), scene: { ...state.scene, seed: (state.scene.seed + 7918) % 999999 + 1 } });
   next.moonFallen = state.moonFallen; // Match-wide: only a new game resets the Easter egg.
   next.round = state.round + 1; next.windHoldTurns = windHoldFor(next.scene.seed, next.round, 0); next.revision = state.revision + 1; next.current = turnOrder(next)[(next.round - 1) % next.tanks.length];
-  next.tanks.forEach((tank, i) => { tank.appearance = state.tanks[i].appearance; tank.watermelonClaimed=state.tanks[i].watermelonClaimed; tank.ammo.watermelon=state.tanks[i].ammo.watermelon; tank.wins = state.tanks[i].wins; tank.score = state.tanks[i].score; tank.human = state.tanks[i].human; });
+  next.tanks.forEach((tank, i) => { tank.appearance = state.tanks[i].appearance; tank.ammo.watermelon=state.tanks[i].ammo.watermelon; tank.wins = state.tanks[i].wins; tank.score = state.tanks[i].score; tank.human = state.tanks[i].human; });
   return next;
 }
 export const fire = fireArtilleryShot;

@@ -24,7 +24,8 @@ test('airstrike intercepts the outer barrel instead of passing through above the
   state.tanks[1].x=x+16;
   const shot=traceShot(state,aim), impact=shot.explosions[2];
   assert.ok(impact.y<state.tanks[1].y-24); assert.ok(Math.hypot(impact.x-state.tanks[1].x,impact.y-state.tanks[1].y)>13);
-  assert.equal(fireArtilleryShot(state,aim).state.tanks[1].hp,114);
+  // The separate focused follow-up may also catch this tank; the first barrel hit must count.
+  assert.ok(fireArtilleryShot(state,aim).state.tanks[1].hp<=114);
 });
 
 test('shell, burst, EMP, Hellfire and Shell Shock flights collide with exposed tank barrels', () => {

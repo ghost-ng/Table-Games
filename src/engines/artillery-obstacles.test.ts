@@ -59,11 +59,11 @@ test('projectiles strike the shared outline of every cover kind', () => {
 });
 
 
-test('broad cover settles into sloping ground while a tree uses only its trunk footprint', () => {
+test('buildings stay above sloping ground while a tree uses only its trunk footprint', () => {
   const terrain = Array.from({ length: 201 }, (_, i) => 300 + i);
   const obstacle = { id: 0, kind: 'building' as const, x: 200, y: 0, width: 100, height: 80, hp: 60, maxHp: 60 };
   const building = settleArtilleryObstacle(obstacle, terrain);
-  assert.equal(building.y + building.height, 350);
+  assert.equal(building.y + building.height, 330);
   const tree = settleArtilleryObstacle({ ...obstacle, kind: 'tree' }, terrain);
   assert.equal(tree.y + tree.height, 341.8);
   assert.equal(obstacle.y, 0);

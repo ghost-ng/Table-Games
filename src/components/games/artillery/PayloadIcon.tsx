@@ -10,6 +10,8 @@ export default function PayloadIcon({ weapon, color }: {
     const shell = (key: string, x: number, y: number, width: number, height: number) => <View key={key} style={{ position: 'absolute', left: x, top: y, width, height, borderTopLeftRadius: width / 2, borderTopRightRadius: width / 2, borderBottomLeftRadius: 1, borderBottomRightRadius: 1, backgroundColor: color }}/>;
     let drawing: React.ReactNode;
     switch (weapon) {
+        case 'watermelon':
+            drawing=<View style={{width:21,height:21,borderRadius:11,backgroundColor:'#2e9e5d',borderWidth:2,borderColor:'#105534',alignItems:'center',justifyContent:'center'}}><View style={{width:14,height:14,borderRadius:8,backgroundColor:'#f54f83',borderWidth:1,borderColor:'#f5dfab'}}/></View>;break;
         case 'grenade':
             drawing = <><View style={{ position: 'absolute', left: 5, top: 7, width: 14, height: 16, borderRadius: 5, borderWidth: 2, borderColor: color }}/>{line('middle', 12, 8, 13, 90, 1)}{line('segment1', 6, 12, 12, 0, 1)}{line('segment2', 6, 17, 12, 0, 1)}{line('cap', 9, 4, 7, 0, 3)}<View style={{ position: 'absolute', left: 15, top: 1, width: 6, height: 6, borderRadius: 3, borderWidth: 2, borderColor: color }}/>{line('lever', 17, 6, 9, 65, 2)}</>;
             break;

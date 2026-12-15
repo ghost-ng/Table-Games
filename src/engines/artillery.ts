@@ -14,13 +14,13 @@ export const ARTILLERY_AIR_DEFENSE_WARNING_MS = 450;
 export const ARTILLERY_GUIDED_INTERCEPTOR_READY_MS = 1600;
 export const ARTILLERY_MIN_OBSTACLES = 8;
 export const ARTILLERY_MAX_OBSTACLES = 16;
-export type ArtilleryWeapon = 'guided' | 'grenade' | 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire';
+export type ArtilleryWeapon = 'guided' | 'grenade' | 'watermelon' | 'shell' | 'burst' | 'quake' | 'heavy' | 'drill' | 'emp' | 'ricochet' | 'airstrike' | 'bunker' | 'shellshock' | 'hellfire';
 export interface ArtilleryPoint { x: number; y: number }
 export interface ArtilleryAim { guidedTargets?: ArtilleryPoint[]; angle: number; power: number; weapon: ArtilleryWeapon; target?: ArtilleryPoint; droneOrigin?: ArtilleryPoint }
 export interface ArtilleryTank extends ArtilleryPoint {
   appearance?: TankAppearanceId;
   id: number; team: number; name: string; human: boolean; fuel: number; hp: number; shield: number;
-  crabWalkArmed: boolean; crabWalkCharges: number; shieldCharges: number; shieldTurns: number; airDefenseTurns: number; airDefenseCharges: number; airDefenseAmmo: number; empTurns: number; ammo: Record<Exclude<ArtilleryWeapon, 'shell'>, number>; wins: number; score: number;
+  crabWalkArmed: boolean; crabWalkCharges: number; shieldCharges: number; shieldTurns: number; airDefenseTurns: number; airDefenseCharges: number; airDefenseAmmo: number; empTurns: number; ammo: Record<Exclude<ArtilleryWeapon, 'shell'>, number>; wins: number; score: number; watermelonClaimed?: boolean;
 }
 export interface ArtillerySceneOptions { seed: number; hillHeight: number; roughness: number; obstacles: number; trees: number; alienFormations?: boolean; wind: number }
 export interface ArtilleryObstacle { material?: ArtilleryMaterial; supports?: StructureSupport[]; shedLevel?: number; kind: ArtilleryObstacleKind; houseStyle?: number; id: number; x: number; y: number; width: number; height: number; hp: number; maxHp: number }
@@ -57,11 +57,12 @@ export interface ArtilleryShot {
 export interface ArtilleryOptions { players: number; humanCount: number; names?: string[]; rng?: () => number; teamMode?: boolean; teams?: number[]; scene?: Partial<ArtillerySceneOptions>; rules?: Partial<ArtilleryRules> }
 export const ARTILLERY_WEAPONS = {
   guided: {name:'Guided Missile',description:'Rises from the tank after a local countdown. Steer with the pointer or drag; turns are limited. EMP disables guidance.',radius:30,damage:42},
+  watermelon: { name: 'Watermelon', description: 'A secret one-use fruit shell. Splashes into a juicy pink blast with a compact radius.', radius: 35, damage: 30 },
   grenade: { name: 'Grenade', description: 'Lobs and rolls along the ground for a five-second fuse. Ricochets off cover with reduced speed before it explodes.', radius: 28, damage: 28 },
   bunker: { name: 'Bunker Buster', description: 'Bores 130 units at a slight angle through soil or cover before an underground blast.', radius: 48, damage: 28 },
   shellshock: { name: 'Shell Shock', description: 'Splits overhead into five falling bomblets. Cover can intercept the parent.', radius: 17, damage: 14 },
   hellfire: { name: 'Hellfire', description: 'Drone missile lofts upward, briefly steers, then falls in a committed arc. It can miss.', radius: 30, damage: 46 },
-  airstrike: { name: 'Airstrike', description: 'One shared late-round strike: two bursts of three missiles across the battlefield.', radius: 24, damage: 36 },
+  airstrike: { name: 'Airstrike', description: 'One late-round strike per tank: two bursts of three missiles across the battlefield.', radius: 24, damage: 36 },
   shell: { name: 'Standard', description: 'Reliable blast. Unlimited ammunition.', radius: 35, damage: 38 },
   burst: { name: 'Burst', description: 'Three shells spread across the target.', radius: 25, damage: 26 },
   quake: { name: 'Quake', description: 'Ground shock damage fades from full strength at the epicenter to zero at 150 units, disrupting nearby aim in proportion to the shock. A smaller 45-unit crater stays at impact.', radius: 45, shockRadius: 150, damage: 47 },
@@ -70,7 +71,7 @@ export const ARTILLERY_WEAPONS = {
   ricochet: { name: 'Ricochet', description: 'Bounces off terrain and obstacle surfaces once or twice, losing speed. Tank and shield hits detonate.', radius: 32, damage: 43 },
   emp: { name: 'EMP', description: 'Damages unshielded enemies and disables their Airstrike, Hellfire and Guided Missile for their next two turns. Shields block EMP completely.', radius: 45, damage: 24 },
 } as const;
-export const ARTILLERY_WEAPON_ORDER: readonly ArtilleryWeapon[] = ['shell', 'grenade', 'burst', 'quake', 'heavy', 'emp', 'ricochet', 'bunker', 'shellshock', 'hellfire', 'guided', 'airstrike'];
+export const ARTILLERY_WEAPON_ORDER: readonly ArtilleryWeapon[] = ['shell', 'grenade', 'watermelon', 'burst', 'quake', 'heavy', 'emp', 'ricochet', 'bunker', 'shellshock', 'hellfire', 'guided', 'airstrike'];
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 function random(rng: () => number): number {
   const n = rng();
@@ -82,16 +83,19 @@ export function terrainHeight(terrain: number[], x: number): number {
   const left = Math.floor(index), right = Math.min(left + 1, terrain.length - 1);
   return terrain[left] + (terrain[right] - terrain[left]) * (index - left);
 }
-/** Embed broad bases into slopes; narrow tree trunks settle independently of their canopy. */
+/** Keep structures above the highest ground under their footprint; natural cover can nest into slopes. */
 export function settleArtilleryObstacle(obstacle: ArtilleryObstacle, terrain: number[]): ArtilleryObstacle {
   const base = obstacleOutline(obstacle.kind).filter(point => point.y >= 0.95);
   const left = obstacle.x - obstacle.width / 2 + Math.min(...base.map(point => point.x)) * obstacle.width;
   const right = obstacle.x - obstacle.width / 2 + Math.max(...base.map(point => point.x)) * obstacle.width;
-  let ground = Math.max(terrainHeight(terrain, left), terrainHeight(terrain, right));
+  const structure = obstacle.kind === 'building' || obstacle.kind === 'house' || obstacle.kind === 'tower' || obstacle.kind === 'bridge';
+  let ground = structure
+    ? Math.min(terrainHeight(terrain, left), terrainHeight(terrain, right))
+    : Math.max(terrainHeight(terrain, left), terrainHeight(terrain, right));
   for (let x = Math.ceil(left / 5) * 5; x <= right; x += 5) {
     // A valley beneath an open span does not pull its intact feet down.
     if ((obstacle.kind === 'bridge' || obstacle.kind === 'tower') && !obstacleContains(obstacle, x, obstacle.y + obstacle.height)) continue;
-    ground = Math.max(ground, terrainHeight(terrain, x));
+    ground = structure ? Math.min(ground, terrainHeight(terrain, x)) : Math.max(ground, terrainHeight(terrain, x));
   }
   const height = obstacle.kind === 'building' ? Math.min(obstacle.height, Math.max(1, ground)) : obstacle.height;
   return { ...obstacle, height, y: ground - height };
@@ -170,7 +174,7 @@ export function createArtilleryGame(options: ArtilleryOptions): ArtilleryState {
   let botNameIndex = 0;
   const tanks = Array.from({ length: players }, (_, id): ArtilleryTank => {
     const x = positions[id];
-    return { id, team: teams[id], name: names[id]?.trim() || (id < humanCount ? `Player ${id + 1}` : botNames[botNameIndex++]), human: id < humanCount, fuel: 100, x, y: terrainHeight(terrain, x) - 9, hp: ARTILLERY_START_HEALTH, shield: 0, crabWalkArmed: false, crabWalkCharges: 1, shieldCharges: 1, shieldTurns: 0, airDefenseTurns: 0, airDefenseCharges: 1, airDefenseAmmo: 0, empTurns: 0, ammo: { guided: 2, grenade: 3, burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 }, wins: 0, score: 0 };
+    return { id, team: teams[id], name: names[id]?.trim() || (id < humanCount ? `Player ${id + 1}` : botNames[botNameIndex++]), human: id < humanCount, fuel: 100, x, y: terrainHeight(terrain, x) - 9, hp: ARTILLERY_START_HEALTH, shield: 0, crabWalkArmed: false, crabWalkCharges: 1, shieldCharges: 1, shieldTurns: 0, airDefenseTurns: 0, airDefenseCharges: 1, airDefenseAmmo: 0, empTurns: 0, ammo: { guided: 2, grenade: 3, watermelon: 0, burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 }, wins: 0, score: 0 };
   });
   const kinds: Exclude<ArtilleryObstacleKind, 'rubble' | 'wreckage'>[] = scene.alienFormations?['crystal','spire','basalt','mountain','boulder','rock']:['tree', 'mountain', 'building', 'boulder', 'rock', 'house', 'bridge', 'tower'];
   for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(sceneRandom() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
@@ -389,16 +393,23 @@ export function hasArtilleryWeapon(state: ArtilleryState, weapon: ArtilleryWeapo
   if (state.phase !== 'aim' || state.matchOver || !state.tanks[state.current] || state.tanks[state.current].hp <= 0 || !Object.prototype.hasOwnProperty.call(ARTILLERY_WEAPONS, weapon)) return false;
   if (weapon === 'drill') return false;
   if (weapon === 'shell') return true;
+  if (weapon === 'watermelon') return !!state.tanks[state.current].watermelonClaimed && state.tanks[state.current].ammo.watermelon>0;
   if ((weapon === 'airstrike' || weapon === 'hellfire' || weapon === 'guided') && state.tanks[state.current].empTurns > 0) return false;
   if (state.rules.practice) return true;
-  if (weapon === 'airstrike' && (!state.airstrike.unlocked || state.airstrike.used)) return false;
+  if (weapon === 'airstrike' && !state.airstrike.unlocked) return false;
   return state.tanks[state.current].ammo[weapon] > 0;
 }
 function traceAirstrike(state: ArtilleryState): ArtilleryShot {
   const rng = artillerySeededRandom((state.scene.seed + state.round * 997 + state.turn * 7919 + state.tanks[state.current].id * 65537) ^ 0x27d4eb2d);
   const paths: ArtilleryPoint[][] = [], explosions: (ArtilleryPoint & { radius: number })[] = [];
+  const secondCenter = 200 + rng() * 600;
+  const secondSpacing = 95 + rng() * 50;
+  const secondXs = [secondCenter - secondSpacing, secondCenter + (rng() - .5) * 38, secondCenter + secondSpacing];
   for (let missile = 0; missile < 6; missile++) {
-    const x = (missile % 3) * ARTILLERY_WIDTH / 3 + 25 + rng() * (ARTILLERY_WIDTH / 3 - 50), path = [{ x, y: -30 }];
+    const x = missile < 3
+      ? missile * ARTILLERY_WIDTH / 3 + 25 + rng() * (ARTILLERY_WIDTH / 3 - 50)
+      : secondXs[missile - 3];
+    const path = [{ x, y: -30 }];
     for (let y = -28; y <= ARTILLERY_HEIGHT; y += 2) {
       if ((y + 28) % 8 === 0) path.push({ x, y });
       const hitTank = tankContact(state, {x,y:y-2}, {x,y});
@@ -410,7 +421,7 @@ function traceAirstrike(state: ArtilleryState): ArtilleryShot {
     }
     paths.push(path);
   }
-  return { weapon: 'airstrike', path: paths[1], paths, explosions, shockwaves: [], bounces: [], damage: [], message: 'Airstrike: two bursts of three missiles inbound!' };
+  return { weapon: 'airstrike', path: paths[1], paths, explosions, shockwaves: [], bounces: [], damage: [], message: 'Airstrike: a wide sweep, then a focused second burst!' };
 }
 function updateAirstrike(state: ArtilleryState): void {
   if (state.phase !== 'aim' || state.airstrike.unlocked || state.airstrike.used) return;
@@ -582,7 +593,7 @@ function traceGrenade(state: ArtilleryState, aim: ArtilleryAim): ArtilleryShot {
 export function traceShot(state: ArtilleryState, aim: ArtilleryAim): ArtilleryShot {
   validate(state, aim);
   if ((aim.weapon === 'airstrike' || aim.weapon === 'hellfire' || aim.weapon === 'guided') && state.tanks[state.current].empTurns > 0) throw new Error('EMP disables air support for the remaining disrupted turns.');
-  if (aim.weapon === 'airstrike') { if (!hasArtilleryWeapon(state, 'airstrike')) throw new Error('The shared airstrike is locked or already used.'); return traceAirstrike(state); }
+  if (aim.weapon === 'airstrike') { if (!hasArtilleryWeapon(state, 'airstrike')) throw new Error('This tank’s airstrike is locked or already used.'); return traceAirstrike(state); }
   if (aim.weapon === 'guided') return traceGuided(state,aim);
   if (aim.weapon === 'grenade') return traceGrenade(state, aim);
   if (aim.weapon === 'hellfire') return traceHellfire(state, aim);
@@ -818,10 +829,12 @@ export function fireArtilleryShot(state: ArtilleryState, aim: ArtilleryAim, expe
   if(shot.airDefenseTankId!==undefined) next.tanks.find(t=>t.id===shot.airDefenseTankId)!.airDefenseAmmo--;
   const disabledIds = new Set<number>(), eliminations: string[] = [];
   if(shot.moon) next.moonFallen=true;
+  if(aim.weapon==='grenade' && !actor.watermelonClaimed && shot.bounces?.some(point=>state.obstacles.some(obstacle=>obstacle.kind==='tree'&&obstacle.hp>0&&obstacleContains(obstacle,point.x,point.y)))){actor.watermelonClaimed=true;actor.ammo.watermelon=1;shot.message+=' WATERMELON UNLOCKED!';}
   const quakeReactions=new Map<number,{proximity:number;damage:number}>();
   const impactDamage=shot.moon?65:ARTILLERY_WEAPONS[aim.weapon].damage;
+  if (aim.weapon === 'watermelon' && state.rules.practice) actor.ammo.watermelon--;
   if (!state.rules.practice) {
-    if (aim.weapon === 'airstrike') { next.airstrike.used = true; next.tanks.forEach(tank => tank.ammo.airstrike = 0); }
+    if (aim.weapon === 'airstrike') { next.airstrike.used = true; actor.ammo.airstrike--; }
     else if (aim.weapon !== 'shell') actor.ammo[aim.weapon]--;
   }
   const deal = (tank: ArtilleryTank, amount: number, bypassShield = false, environmental = false, cause: string = shot.moon ? 'falling moon' : `${ARTILLERY_WEAPONS[aim.weapon].name} impact`) => {
@@ -947,7 +960,7 @@ export function nextArtilleryRound(state: ArtilleryState, _rng?: () => number): 
   const next = createArtilleryGame({ players: state.tanks.length, humanCount: state.tanks.filter(t => t.human).length, names: state.tanks.map(t => t.name), rules: state.rules, teamMode: state.teamMode, teams: state.tanks.map(t => t.team), scene: { ...state.scene, seed: (state.scene.seed + 7918) % 999999 + 1 } });
   next.moonFallen = state.moonFallen; // Match-wide: only a new game resets the Easter egg.
   next.round = state.round + 1; next.windHoldTurns = windHoldFor(next.scene.seed, next.round, 0); next.revision = state.revision + 1; next.current = turnOrder(next)[(next.round - 1) % next.tanks.length];
-  next.tanks.forEach((tank, i) => { tank.appearance = state.tanks[i].appearance; tank.wins = state.tanks[i].wins; tank.score = state.tanks[i].score; tank.human = state.tanks[i].human; });
+  next.tanks.forEach((tank, i) => { tank.appearance = state.tanks[i].appearance; tank.watermelonClaimed=state.tanks[i].watermelonClaimed; tank.ammo.watermelon=state.tanks[i].ammo.watermelon; tank.wins = state.tanks[i].wins; tank.score = state.tanks[i].score; tank.human = state.tanks[i].human; });
   return next;
 }
 export const fire = fireArtilleryShot;

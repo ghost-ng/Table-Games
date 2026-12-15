@@ -172,9 +172,10 @@ test('custom teams interleave their turns, skip eliminated tanks, and rotate rou
 
 
 test('every special payload consumes finite ammunition, rejects empty stores and restores next round', () => {
-  const initial = { guided: 2, grenade: 3, burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 };
+  const initial = { guided: 2, grenade: 3, watermelon: 0, burst: 3, quake: 2, heavy: 2, drill: 2, emp: 2, ricochet: 2, bunker: 2, shellshock: 2, hellfire: 1, airstrike: 1 };
   const state = flat(); assert.deepEqual(state.tanks[0].ammo, initial);
   for (const weapon of ARTILLERY_WEAPON_ORDER) {
+    if (weapon === 'watermelon') continue; // The secret shell has its own unlock and one-use test.
     if (weapon === 'airstrike') state.airstrike.unlocked = true;
     const fired = fireArtilleryShot(state, { angle: 45, power: 100, weapon, target: {x:700,y:350} }).state;
     if (weapon === 'shell') assert.deepEqual(fired.tanks[0].ammo, initial);

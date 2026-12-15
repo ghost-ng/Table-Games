@@ -3,8 +3,9 @@ import test from 'node:test';
 import { ARTILLERY_WEAPON_ORDER, createArtilleryGame, fireArtilleryShot, getArtilleryDronePosition, hasArtilleryWeapon, nextArtilleryRound, traceShot } from './artillery';
 import { chooseArtilleryShot } from '../ai/artillery-ai';
 const flat = (practice = false) => { const state=createArtilleryGame({ players: 2, humanCount: 2, rules: { practice }, scene: { seed: 1200, hillHeight: 0, roughness: 0, obstacles: 0, wind: 0 } }); state.tanks.forEach((tank,i)=>tank.x=100+i*800/(state.tanks.length-1)); return state; };
-test('practice repeatedly fires every payload with empty reserves and preserves stored ammo', () => {
+test('practice repeatedly fires ordinary payloads with empty reserves and preserves stored ammo', () => {
   for (const weapon of ARTILLERY_WEAPON_ORDER) {
+    if (weapon === 'watermelon') continue; // This Easter egg is one use even in Practice.
     let state = flat(true);
     for (const tank of state.tanks) { tank.hp = 10000; for (const key of Object.keys(tank.ammo) as (keyof typeof tank.ammo)[]) tank.ammo[key] = 0; }
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -15,11 +16,11 @@ test('practice repeatedly fires every payload with empty reserves and preserves 
     }
   }
 });
-test('normal ammunition and shared strike limits reset each round; practice persists', () => {
+test('normal ammunition and each tank’s strike charge reset each round; practice persists', () => {
   let state = flat(); assert.equal(state.rules.practice, false); assert.equal(hasArtilleryWeapon(state, 'airstrike'), false);
   state.airstrike.unlocked = true;
   state = fireArtilleryShot(state, { angle: 45, power: 50, weapon: 'airstrike' }).state;
-  assert.equal(state.airstrike.used, true); assert.ok(state.tanks.every(t => t.ammo.airstrike === 0));
+  assert.equal(state.airstrike.used, true); assert.equal(state.tanks[0].ammo.airstrike, 0); assert.equal(state.tanks[1].ammo.airstrike, 1);
   state.phase = 'over'; state = nextArtilleryRound(state);
   assert.equal(state.airstrike.used, false); assert.equal(hasArtilleryWeapon(state, 'airstrike'), false); assert.equal(state.tanks[0].ammo.airstrike, 1);
   state.tanks[state.current].ammo.heavy = 0; assert.equal(hasArtilleryWeapon(state, 'heavy'), false);

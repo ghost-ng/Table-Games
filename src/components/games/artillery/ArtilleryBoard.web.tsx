@@ -451,7 +451,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.fillStyle = '#c4a16b'; ctx.fillRect(width * .08, height * .72, width * .2, Math.max(1.5, height * .025));
           ctx.fillStyle = '#9bd5cd'; ctx.fillRect(width * .71, height * .46, width * .09, Math.max(1, height * .025));
         }
-        for (const mark of (['building','house','tree'].includes(kind)?[]:obstacleDamageMarks({ ...obstacle, kind }))) {
+        for (const mark of (['building','house','tree','mountain'].includes(kind)?[]:obstacleDamageMarks({ ...obstacle, kind }))) {
           ctx.strokeStyle = mark.style === 'splinter' ? '#352516' : mark.style === 'bend' ? '#d3e5e7' : '#15202e';
           ctx.lineWidth = mark.width + (1-health);
           ctx.beginPath(); mark.points.forEach((point,index) => index === 0 ? ctx.moveTo(point.x*width,point.y*height) : ctx.lineTo(point.x*width,point.y*height)); ctx.stroke();
@@ -655,7 +655,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           shellshock: { core: '#fff7cc', glow: '#f4dc66', edge: '#e49c42' },
           hellfire: { core: '#fff1de', glow: '#ffab65', edge: '#ed614c' },
           airstrike: { core: '#e2eef4', glow: '#f6b65f', edge: '#df7654' },
-          grenade: { core: '#fff4c7', glow: '#c1cc79', edge: '#c68a4d' },
+          watermelon: { core: '#f66e91', glow: '#f25a85', edge: '#55b873' }, grenade: { core: '#fff4c7', glow: '#c1cc79', edge: '#c68a4d' },
         }[weapon];
         const flightEnd = weapon === 'bunker' ? 0.73 : weapon === 'emp' ? 0.55 : 0.78;
         const impactStart = weapon === 'bunker' ? 0.73 : weapon === 'emp' ? 0.55 : weapon === 'grenade' ? 0.78 : 0.8;
@@ -707,7 +707,12 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
         if (progress < impactStart) {
           const next = path[Math.min(at + 1, path.length - 1)];
           const head = weapon === 'bunker' ? { x: path[at].x + (next.x - path[at].x) * (bunkerAt - at), y: path[at].y + (next.y - path[at].y) * (bunkerAt - at) } : path[at]; ctx.fillStyle = effects.core; ctx.shadowColor = effects.glow; ctx.shadowBlur = propsRef.current.reducedMotion ? 5 : 16;
-          if (weapon === 'grenade') {
+          if (weapon === 'watermelon') {
+            const r=Math.max(5,3/cssScale);ctx.save();ctx.translate(head.x,head.y);ctx.rotate(progress*16);
+            ctx.shadowBlur=0;ctx.fillStyle='#287b42';ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.fill();
+            ctx.strokeStyle='#82bc65';ctx.lineWidth=1;for(const offset of [-.4,.4]){ctx.beginPath();ctx.ellipse(offset*r,0,r*.36,r,0,0,Math.PI*2);ctx.stroke();}
+            ctx.fillStyle='#ed5c78';ctx.beginPath();ctx.arc(0,0,r*.53,0,Math.PI*2);ctx.fill();ctx.restore();
+          } else if (weapon === 'grenade') {
             let distance = 0; for (let step = 1; step <= at; step++) distance += Math.hypot(path[step].x - path[step - 1].x, path[step].y - path[step - 1].y);
             const r = Math.max(5, 3 / cssScale);
             ctx.save(); ctx.translate(head.x, head.y); ctx.rotate(propsRef.current.reducedMotion ? 0 : distance / 6); ctx.shadowBlur = 0;
@@ -773,6 +778,13 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           });
           shot.explosions.forEach((blast, blastIndex) => {
             const radius = blast.radius * (0.3 + t * 0.9);
+            if (weapon === 'watermelon') {
+              ctx.save();ctx.globalAlpha=Math.max(.12,1-t*.65);
+              ctx.fillStyle='#ef5b7b';ctx.beginPath();ctx.arc(blast.x,blast.y,radius*.68,0,Math.PI*2);ctx.fill();
+              ctx.strokeStyle='#66b65f';ctx.lineWidth=4;ctx.beginPath();ctx.arc(blast.x,blast.y,radius*.75,0,Math.PI*2);ctx.stroke();
+              for(let seed=0;seed<11;seed++){const a=seed*2.399;const d=radius*(.2+seed%3*.2);ctx.fillStyle=seed%3?'#213b2b':'#f7e4bd';ctx.beginPath();ctx.ellipse(blast.x+Math.cos(a)*d,blast.y+Math.sin(a)*d,2.2,1.2,a,0,Math.PI*2);ctx.fill();}
+              ctx.restore();return;
+            }
             if (weapon === 'emp') {
               const still = propsRef.current.reducedMotion;
               ctx.save();

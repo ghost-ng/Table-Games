@@ -4,13 +4,34 @@ export type DamagePatch={tone:DamageTone;points:number[][];opacity:number};
 type Cover={kind?:string;hp:number;maxHp:number;houseStyle?:number};
 export function coverDamagePatches(cover:Cover):DamagePatch[]{
  const damage=Math.max(0,Math.min(1,1-cover.hp/Math.max(1,cover.maxHp)));
- if(!['building','house','tree'].includes(cover.kind??'')||damage<=0)return [];
+ if(!['building','house','tree','mountain'].includes(cover.kind??'')||damage<=0)return [];
  const out:DamagePatch[]=[];
  const add=(tone:DamageTone,points:number[][],opacity=tone==='edge'?.48:1)=>out.push({tone,points,opacity});
  const line=(tone:DamageTone,points:number[][],thickness=.009)=>{
   for(let i=1;i<points.length;i++){const [ax,ay]=points[i-1],[bx,by]=points[i];const length=Math.hypot(bx-ax,by-ay),nx=-(by-ay)/length*thickness,ny=(bx-ax)/length*thickness;
    add(tone,[[ax+nx,ay+ny],[bx+nx,by+ny],[bx-nx,by-ny],[ax-nx,ay-ny]]);}
  };
+ if(cover.kind==='mountain'){
+  // Broad exposed strata and irregular rockfall pockets read as eroded stone,
+  // rather than dark zigzag lines painted over the mountain.
+  add('soot',[[.18,.78],[.34,.58],[.44,.61],[.5,.76],[.36,.94],[.2,.96]],.27);
+  add('edge',[[.23,.82],[.35,.65],[.42,.7],[.45,.78],[.34,.91],[.22,.94]],.3);
+  if(damage>.25){
+   add('cavity',[[.46,.31],[.53,.21],[.59,.33],[.67,.42],[.61,.55],[.51,.5],[.44,.59],[.4,.45]],.54);
+   add('edge',[[.45,.33],[.52,.23],[.6,.36],[.64,.43],[.59,.48],[.53,.43],[.46,.5]],.4);
+   add('soot',[[.48,.54],[.55,.48],[.67,.55],[.76,.67],[.69,.73],[.56,.67]],.22);
+  }
+  if(damage>.5){
+   add('cavity',[[.7,.65],[.83,.73],[.9,.86],[.81,.99],[.62,.99],[.65,.82]],.72);
+   add('edge',[[.68,.7],[.78,.73],[.85,.84],[.76,.91],[.66,.87]],.38);
+   add('soot',[[.12,.96],[.21,.84],[.31,.89],[.37,1]],.42);
+  }
+  if(damage>.75){
+   add('cavity',[[.35,.56],[.45,.63],[.4,.79],[.3,.85],[.23,.74]],.7);
+   add('edge',[[.27,.73],[.36,.62],[.41,.68],[.38,.77],[.31,.81]],.35);
+  }
+  return out;
+ }
  if(cover.kind==='tree'){
   // Char follows branch direction; exposed pale wood sits inside split bark.
   add('soot',[[.43,.43],[.56,.48],[.61,.78],[.57,1],[.42,1],[.45,.71]],Math.min(.8,damage));
@@ -49,8 +70,8 @@ export function coverDamagePatches(cover:Cover):DamagePatch[]{
  if(damage>.4){
   const cy=house?.7:.58;
   add('soot',[[.08,cy-.14],[.36,cy-.12],[.43,cy+.05],[.29,cy+.23],[.04,cy+.1]],.45);
-  add('edge',[[.11,cy-.07],[.21,cy-.11],[.27,cy-.05],[.36,cy-.04],[.34,cy+.06],[.29,cy+.07],[.27,cy+.15],[.14,cy+.12],[.14,cy+.04],[.08,cy+.03]]);
-  add('cavity',[[.14,cy-.04],[.22,cy-.08],[.28,cy-.02],[.32,cy-.02],[.3,cy+.05],[.25,cy+.05],[.24,cy+.11],[.16,cy+.09],[.17,cy+.01],[.12,cy+.01]]);
+  add('edge',[[.09,cy-.05],[.18,cy-.05],[.18,cy-.09],[.28,cy-.09],[.28,cy-.02],[.38,cy-.02],[.38,cy+.08],[.3,cy+.08],[.3,cy+.15],[.16,cy+.15],[.16,cy+.08],[.09,cy+.08]],.35);
+  add('cavity',[[.13,cy-.02],[.2,cy-.02],[.2,cy-.06],[.27,cy-.06],[.27,cy+.01],[.34,cy+.01],[.34,cy+.05],[.27,cy+.05],[.27,cy+.12],[.18,cy+.12],[.18,cy+.05],[.13,cy+.05]],.8);
   line(house?'timber':'edge',[[.13,cy+.025],[.29,cy+.025]],.006);
   if(!house)line('cavity',[[.2,cy-.07],[.21,cy+.09]],.004);
  }

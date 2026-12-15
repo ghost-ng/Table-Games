@@ -58,7 +58,7 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, digital, terr
     const width = obstacle.width * scale, height = obstacle.height * scale;
     const health = Math.max(0, Math.min(1, obstacle.hp / Math.max(1, obstacle.maxHp)));
     const substance = materialForObstacle({ ...obstacle, kind: obstacle.kind ?? 'rock' });
-    const damageMarks = ['building','house','tree'].includes(obstacle.kind??'')?[]:obstacleDamageMarks({ ...obstacle, kind: obstacle.kind ?? 'rock' });
+    const damageMarks = ['building','house','tree','mountain'].includes(obstacle.kind??'')?[]:obstacleDamageMarks({ ...obstacle, kind: obstacle.kind ?? 'rock' });
     const damagePatches=coverDamagePatches(obstacle),damageColors=coverDamagePalette(material.light,material.shade,material.bark,retro);
     const structural = !alien && (obstacle.kind === 'bridge' || obstacle.kind === 'tower');
     const rows = 48;
@@ -237,7 +237,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
     const bunkerIndex = Math.floor(bunkerAt);
     const borePrevious = shot?.path[bunkerIndex], boreNext = shot?.path[Math.min(bunkerIndex + 1, shot.path.length - 1)];
     const boreTip = borePrevious && boreNext ? { x: borePrevious.x + (boreNext.x - borePrevious.x) * (bunkerAt - bunkerIndex), y: borePrevious.y + (boreNext.y - borePrevious.y) * (bunkerAt - bunkerIndex) } : undefined;
-    const effectColor = digital ? (weapon === 'emp' || weapon === 'guided' ? '#86cec9' : '#d4ae74') : { guided:'#91efff', shell: '#ffe1a7', burst: '#c7a2ff', quake: '#d4b47c', heavy: '#ff795e', drill: '#c0d28b', emp: '#75e6ff', ricochet: '#d4f56b', airstrike: '#f6b65f', bunker: '#d6b278', shellshock: '#f4dc66', hellfire: '#ffab65', grenade: '#c1cc79' }[weapon];
+    const effectColor = digital ? (weapon === 'emp' || weapon === 'guided' ? '#86cec9' : '#d4ae74') : { guided:'#91efff', shell: '#ffe1a7', burst: '#c7a2ff', quake: '#d4b47c', heavy: '#ff795e', drill: '#c0d28b', emp: '#75e6ff', ricochet: '#d4f56b', airstrike: '#f6b65f', bunker: '#d6b278', shellshock: '#f4dc66', hellfire: '#ffab65', grenade: '#c1cc79', watermelon: '#f66e91' }[weapon];
 
     const projectileSize = weapon === 'heavy' ? 10 : (weapon === 'drill' || weapon === 'bunker') ? 8 : 6;
     useEffect(() => { if (targeting || selectedWeapon==='guided') { clearGesture(); setPanMode(false); } }, [targeting,selectedWeapon]);
@@ -345,6 +345,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
       const at = weapon === 'bunker' ? bunkerIndex : Math.floor(Math.min(1, progress / flightEnd) * (length - 1));
       const visible = weapon === 'shellshock' && shot.splitIndex !== undefined && at < shot.splitIndex ? paths.slice(0, 1) : paths;
       return visible.map((path, i) => { const index = Math.min(at, path.length - 1), head = weapon === 'bunker' ? boreTip : path[index]; if (!head) return null; const previous = path[Math.max(0, index - 1)]; const missile = weapon === 'hellfire' || weapon === 'guided' || weapon === 'airstrike' || weapon === 'bunker';
+        if(weapon==='watermelon')return <View key={`watermelon${i}`} style={{position:'absolute',left:head.x*scale-6,top:head.y*scale-6,width:12,height:12,borderRadius:retro?0:6,backgroundColor:'#2e9e5d',borderWidth:2,borderColor:'#115b36',alignItems:'center',justifyContent:'center'}}><View style={{width:6,height:6,borderRadius:3,backgroundColor:'#f45f85'}}/></View>;
         if (weapon === 'grenade') {
           let distance = 0; for (let step = 1; step <= index; step++) distance += Math.hypot(path[step].x - path[step - 1].x, path[step].y - path[step - 1].y);
           const remaining = Math.max(0, (shot.fuseDurationMs ?? 5000) * (1 - Math.min(1, progress / flightEnd)) / 1000).toFixed(1);
@@ -387,6 +388,7 @@ export default function ArtilleryBoard({ guided, onGuidance, state: originalStat
         {[0, 1, 2, 3, 4].map(crack => <View key={`crack${crack}`} style={{ position: 'absolute', left: (wave.radius + (crack - 2) * wave.radius * .28) * scale + shake, top: 2, width: 2, height: (15 + crack % 2 * 10) * scale, backgroundColor: '#292722aa', transform: [{ rotate: `${(crack - 2) * 14}deg` }] }}/>) }
       </View>;
     }) : null}
+    {shot?.weapon==='watermelon'&&progress>=impactStart?shot.explosions.map((blast,i)=><View key={`melon-splash-${i}`} style={{position:'absolute',left:(blast.x-blast.radius*.6)*scale,top:(blast.y-blast.radius*.6)*scale,width:blast.radius*1.2*scale,height:blast.radius*1.2*scale,borderRadius:blast.radius*scale,backgroundColor:'#ee5e80ba',borderWidth:3,borderColor:'#67b55d'}}/>):null}
     {shot && progress >= impactStart ? shot.explosions.map((blast, i) => {
       const t = Math.max(0, Math.min(1, (progress - flightEnd) / (1 - flightEnd)));
       if (weapon === 'bunker') {

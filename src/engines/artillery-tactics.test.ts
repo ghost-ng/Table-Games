@@ -86,14 +86,18 @@ test('shared airstrike stays locked early and unlocks at a reproducible late-tur
   const doomed = flat(); doomed.tanks[1].hp = 0; const ended = skipArtilleryTurn(doomed); assert.equal(ended.phase, 'over'); assert.equal(ended.airstrike.unlocked, false);
 });
 
-test('airstrike has two bursts of three fixed vertical incoming missiles in separate thirds and respects cover', () => {
+test('airstrike has a wide sweep followed by a focused second burst and respects cover', () => {
   const state = flat(); state.airstrike.unlocked = true;
   const aim = { angle: 45, power: 50, weapon: 'airstrike' as const }, preview = traceShot(state, aim);
   assert.equal(preview.paths!.length, 6); assert.equal(preview.explosions.length, 6);
   preview.paths!.forEach((path, i) => {
-    assert.equal(path[0].y, -30); assert.ok(path[0].x > (i % 3) * 1000 / 3 && path[0].x < (i % 3 + 1) * 1000 / 3);
+    assert.equal(path[0].y, -30);
+    if (i < 3) assert.ok(path[0].x > i * 1000 / 3 && path[0].x < (i + 1) * 1000 / 3);
     assert.ok(path.every((point, j) => point.x === path[0].x && (j === 0 || point.y >= path[j - 1].y)));
   });
+  const second = preview.paths!.slice(3).map(path => path[0].x);
+  assert.ok(second[0] < second[1] && second[1] < second[2]);
+  assert.ok(second[2] - second[0] >= 190 && second[2] - second[0] <= 290);
   assert.deepEqual(preview, traceShot(state, { angle: 175, power: 10, weapon: 'airstrike' }));
   state.obstacles = [{ id: 0, kind: 'building', x: preview.paths![0][0].x, y: 285, width: 40, height: 80, hp: 60, maxHp: 60 }];
   state.tanks[1].x = preview.paths![1][0].x;
@@ -104,14 +108,17 @@ test('airstrike has two bursts of three fixed vertical incoming missiles in sepa
   assert.ok(result.shot.damage.every(damage => damage.amount <= 74));
 });
 
-test('airstrike use is global across all tanks and resets locked only at the next round', () => {
+test('each tank owns one airstrike after the shared unlock', () => {
   const state = flat(); state.airstrike.unlocked = true;
   const used = fireArtilleryShot(state, { angle: 45, power: 50, weapon: 'airstrike' }).state;
-  assert.equal(used.airstrike.used, true); assert.ok(used.tanks.every(tank => tank.ammo.airstrike === 0));
+  assert.equal(used.airstrike.used, true); assert.equal(used.tanks[0].ammo.airstrike, 0); assert.equal(used.tanks[1].ammo.airstrike, 1);
   assert.equal(state.airstrike.used, false); assert.ok(state.tanks.every(tank => tank.ammo.airstrike === 1));
-  used.tanks[used.current].ammo.airstrike = 1;
-  assert.equal(hasArtilleryWeapon(used, 'airstrike'), false); assert.throws(() => fireArtilleryShot(used, { angle: 45, power: 50, weapon: 'airstrike' }));
-  used.phase = 'over'; const next = nextArtilleryRound(used);
+  assert.equal(hasArtilleryWeapon(used, 'airstrike'), true);
+  const second = fireArtilleryShot(used, { angle: 45, power: 50, weapon: 'airstrike' }).state;
+  assert.equal(second.tanks[1].ammo.airstrike, 0);
+  second.current = 0;
+  assert.equal(hasArtilleryWeapon(second, 'airstrike'), false); assert.throws(() => fireArtilleryShot(second, { angle: 45, power: 50, weapon: 'airstrike' }));
+  second.phase = 'over'; const next = nextArtilleryRound(second);
   assert.equal(next.airstrike.used, false); assert.equal(next.airstrike.unlocked, false); assert.ok(next.tanks.every(tank => tank.ammo.airstrike === 1));
 });
 

@@ -21,7 +21,7 @@ export function chooseArtilleryShot(state: ArtilleryState, difficulty: Artillery
       // Reward newly denied support, not a nonexistent extra shot.
       if (tank.id !== actor.id && !friendly && after.hp > 0 && after.empTurns > tank.empTurns) {
         const hellfire = state.rules.practice || tank.ammo.hellfire > 0;
-        const airstrike = state.rules.practice || (state.airstrike.unlocked && !state.airstrike.used && tank.ammo.airstrike > 0);
+        const airstrike = state.rules.practice || (state.airstrike.unlocked && tank.ammo.airstrike > 0);
         value += (hellfire ? 20 : 0) + (airstrike ? 8 : 0) + (state.rules.practice || tank.ammo.guided > 0 ? 14 : 0);
       }
       value += benefit * (tank.id === actor.id ? -2 : friendly ? 0 : 1);

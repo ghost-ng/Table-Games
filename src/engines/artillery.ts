@@ -909,12 +909,12 @@ export function fireArtilleryShot(state: ArtilleryState, aim: ArtilleryAim, expe
       const bonus=distanceBonusEligible?Math.round(damage*Math.min(.5,Math.abs(tank.x-launchX)/2000)):0;
       return sum+damage+bonus;
     },0);
-    const structureDamage=state.obstacles.reduce((sum,original)=>{
-      if(!['building','house','bridge','tower'].includes(original.kind) || original.hp<=0)return sum;
+    const houseDamage=state.obstacles.reduce((sum,original)=>{
+      if(original.kind!=='house' || original.hp<=0)return sum;
       const remaining=next.obstacles.find(obstacle=>obstacle.id===original.id);
       return sum+Math.max(0,original.hp-(remaining?.kind===original.kind?remaining.hp:0));
     },0);
-    actor.score+=enemyDamage-structureDamage;
+    actor.score+=enemyDamage-houseDamage;
   }
   if(aim.weapon==='quake' && !shot.moon){
     shot.aimDisruptions=next.tanks.flatMap(tank=>{

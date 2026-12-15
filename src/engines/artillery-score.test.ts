@@ -16,15 +16,15 @@ test('self, allied, and shield-only damage award no points',()=>{
  const allied=targetState();allied.teamMode=true;allied.tanks[1].team=allied.tanks[0].team;assert.equal(fireArtilleryShot(allied,aim).state.tanks[0].score,0);
  const shielded=targetState();shielded.tanks[1].shield=100;shielded.tanks[1].shieldTurns=5;const result=fireArtilleryShot(shielded,aim);assert.equal(result.state.tanks[1].hp,150);assert.ok(result.state.tanks[1].shield<90);assert.equal(result.state.tanks[0].score,0);
 });
-test('built structure loss subtracts actual HP including collapsed structures and permits negative scores',()=>{
- for(const kind of ['building','house','bridge','tower'] as ArtilleryObstacleKind[]){
+test('only house damage subtracts actual HP including collapse and permits negative scores',()=>{
+ for(const kind of ['house'] as ArtilleryObstacleKind[]){
  const s=flat(),point=traceShot(s,aim).explosions[0];s.obstacles=[{id:0,kind,x:point.x,y:325,width:40,height:40,hp:5,maxHp:60}];
  const r=fireArtilleryShot(s,aim);assert.equal(r.state.obstacles[0].kind,'rubble',kind);assert.equal(r.state.tanks[0].score,-5,kind);
  r.state.current=0;const again=fireArtilleryShot(r.state,aim);assert.equal(again.state.tanks[0].score,-5,kind);
  }
 });
-test('natural cover and preexisting debris never incur structure penalties',()=>{
- for(const kind of ['crystal','spire','basalt','tree','rock','boulder','mountain','rubble','wreckage'] as ArtilleryObstacleKind[]){
+test('all non-house obstacles and preexisting debris incur no penalty',()=>{
+ for(const kind of ['building','bridge','tower','crystal','spire','basalt','tree','rock','boulder','mountain','rubble','wreckage'] as ArtilleryObstacleKind[]){
  const s=flat(),point=traceShot(s,aim).explosions[0];s.obstacles=[{id:0,kind,x:point.x,y:325,width:40,height:40,hp:5,maxHp:60}];
  assert.equal(fireArtilleryShot(s,aim).state.tanks[0].score,0,kind);
  }
@@ -39,7 +39,7 @@ test('scores persist across rounds but reset for new matches and unchanged on pa
 
  test('multiple blasts cannot charge more than a structure remaining HP',()=>{
  const s=flat(),burst={...aim,weapon:'burst' as const},point=traceShot(s,burst).explosions[1];
- s.obstacles=[{id:0,kind:'building',x:point.x,y:325,width:70,height:40,hp:1,maxHp:60}];const r=fireArtilleryShot(s,burst);
+ s.obstacles=[{id:0,kind:'house',x:point.x,y:325,width:70,height:40,hp:1,maxHp:60}];const r=fireArtilleryShot(s,burst);
  assert.equal(r.shot.explosions.length,3);assert.equal(r.state.obstacles[0].kind,'rubble');assert.equal(r.state.tanks[0].score,-1);
  });
  test('an intercepted guided missile with no explosion adds no score',()=>{

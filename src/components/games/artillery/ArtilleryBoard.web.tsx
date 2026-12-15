@@ -451,7 +451,7 @@ export default function ArtilleryBoard(props: ArtilleryBoardProps) {
           ctx.fillStyle = '#c4a16b'; ctx.fillRect(width * .08, height * .72, width * .2, Math.max(1.5, height * .025));
           ctx.fillStyle = '#9bd5cd'; ctx.fillRect(width * .71, height * .46, width * .09, Math.max(1, height * .025));
         }
-        for (const mark of (['building','house','tree','mountain'].includes(kind)?[]:obstacleDamageMarks({ ...obstacle, kind }))) {
+        for (const mark of (['building','house','tree','mountain','boulder'].includes(kind)?[]:obstacleDamageMarks({ ...obstacle, kind }))) {
           ctx.strokeStyle = mark.style === 'splinter' ? '#352516' : mark.style === 'bend' ? '#d3e5e7' : '#15202e';
           ctx.lineWidth = mark.width + (1-health);
           ctx.beginPath(); mark.points.forEach((point,index) => index === 0 ? ctx.moveTo(point.x*width,point.y*height) : ctx.lineTo(point.x*width,point.y*height)); ctx.stroke();

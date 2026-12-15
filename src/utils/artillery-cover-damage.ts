@@ -4,7 +4,7 @@ export type DamagePatch={tone:DamageTone;points:number[][];opacity:number};
 type Cover={kind?:string;hp:number;maxHp:number;houseStyle?:number};
 export function coverDamagePatches(cover:Cover):DamagePatch[]{
  const damage=Math.max(0,Math.min(1,1-cover.hp/Math.max(1,cover.maxHp)));
- if(!['building','house','tree','mountain'].includes(cover.kind??'')||damage<=0)return [];
+ if(!['building','house','tree','mountain','boulder'].includes(cover.kind??'')||damage<=0)return [];
  const out:DamagePatch[]=[];
  const add=(tone:DamageTone,points:number[][],opacity=tone==='edge'?.48:1)=>out.push({tone,points,opacity});
  const line=(tone:DamageTone,points:number[][],thickness=.009)=>{
@@ -29,6 +29,27 @@ export function coverDamagePatches(cover:Cover):DamagePatch[]{
   if(damage>.75){
    add('cavity',[[.35,.56],[.45,.63],[.4,.79],[.3,.85],[.23,.74]],.7);
    add('edge',[[.27,.73],[.36,.62],[.41,.68],[.38,.77],[.31,.81]],.35);
+  }
+  return out;
+ }
+ if(cover.kind==='boulder'){
+  // Missing chips expose uneven facets instead of drawing a fracture over
+  // the intact face. The silhouette clips the patches to the stone.
+  add('edge',[[.15,.45],[.25,.27],[.37,.21],[.32,.34],[.22,.48]],Math.min(.4,damage));
+  if(damage>.18){
+   add('soot',[[.11,.48],[.21,.31],[.34,.29],[.4,.4],[.31,.56],[.16,.59]],.24);
+   add('cavity',[[.13,.43],[.24,.3],[.33,.32],[.36,.43],[.26,.53],[.16,.54]],.66);
+   add('edge',[[.17,.43],[.25,.34],[.33,.35],[.32,.39],[.23,.37],[.18,.48]],.52);
+  }
+  if(damage>.42){
+   add('cavity',[[.48,.08],[.59,.06],[.71,.17],[.7,.3],[.58,.35],[.47,.26]],.72);
+   add('edge',[[.48,.19],[.58,.12],[.68,.18],[.65,.27],[.58,.29],[.52,.24]],.48);
+   add('soot',[[.53,.36],[.67,.29],[.78,.37],[.68,.49],[.55,.48]],.23);
+  }
+  if(damage>.68){
+   add('cavity',[[.69,.5],[.82,.37],[.92,.51],[.86,.67],[.72,.72],[.62,.64]],.82);
+   add('edge',[[.68,.52],[.8,.42],[.86,.5],[.82,.58],[.75,.62],[.68,.59]],.46);
+   add('soot',[[.28,.7],[.43,.59],[.55,.69],[.5,.85],[.32,.9]],.3);
   }
   return out;
  }

@@ -58,7 +58,7 @@ function NativeCoverShape({ obstacle, scale, scenery, neon, retro, digital, terr
     const width = obstacle.width * scale, height = obstacle.height * scale;
     const health = Math.max(0, Math.min(1, obstacle.hp / Math.max(1, obstacle.maxHp)));
     const substance = materialForObstacle({ ...obstacle, kind: obstacle.kind ?? 'rock' });
-    const damageMarks = ['building','house','tree','mountain'].includes(obstacle.kind??'')?[]:obstacleDamageMarks({ ...obstacle, kind: obstacle.kind ?? 'rock' });
+    const damageMarks = ['building','house','tree','mountain','boulder'].includes(obstacle.kind??'')?[]:obstacleDamageMarks({ ...obstacle, kind: obstacle.kind ?? 'rock' });
     const damagePatches=coverDamagePatches(obstacle),damageColors=coverDamagePalette(material.light,material.shade,material.bark,retro);
     const structural = !alien && (obstacle.kind === 'bridge' || obstacle.kind === 'tower');
     const rows = 48;
